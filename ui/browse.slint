@@ -1,0 +1,560 @@
+import { Glyph, Layer, Page, Shape, State, Zone } from "types.slint";
+import { Theme } from "theme.slint";
+import { Button, CardView, Highlight, Icon, KeyCap, Label, MenuRow, ProgressBar, RowView, Segment, TextField } from "widgets.slint";
+
+component BarButton inherits Rectangle {
+    in property <Glyph> glyph;
+    in property <int> number;
+    in property <string> label;
+    property <bool> focused: State.zone == Zone.top && State.index == root.number;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: root.focused ? white : #ffffff00;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { State.clicked(Zone.top, 0, root.number); }
+    Icon {
+        glyph: root.glyph;
+        color: root.focused ? Theme.background : Theme.text;
+    }
+    TouchArea { clicked => { State.clicked(Zone.top, 0, root.number); } }
+}
+
+export component TopBar inherits Rectangle {
+    height: Theme.bar-height;
+    Rectangle {
+        background: Theme.background;
+        opacity: State.bar-solid ? 1 : 0;
+        animate opacity { duration: 200ms; }
+    }
+    Rectangle {
+        y: Theme.bar-height;
+        height: 20px;
+        background: @linear-gradient(180deg, Theme.background 0%, Theme.background.transparentize(1) 100%);
+        opacity: State.bar-solid ? 1 : 0;
+        animate opacity { duration: 200ms; }
+    }
+    logo := Label {
+        x: Theme.margin;
+        height: 100%;
+        text: "Sofafin";
+        font-size: 23px;
+        font-weight: 700;
+    }
+    if State.tabs.length > 0: Rectangle {
+        x: logo.x + logo.width + 30px;
+        width: root.width - self.x - (State.bar-buttons ? 220px : Theme.margin);
+        height: 100%;
+        clip: true;
+        HorizontalLayout {
+            x: -State.tabs-offset;
+            alignment: start;
+            animate x { duration: Theme.slide; easing: Theme.ease; }
+            if State.gamepad: VerticalLayout {
+                alignment: center;
+                padding-right: 6px;
+                KeyCap { text: "LB"; }
+            }
+            for name[i] in State.tabs: VerticalLayout {
+                alignment: center;
+                padding-right: 2px;
+                Segment {
+                    text: name;
+                    current: State.tab == i;
+                    focused: State.zone == Zone.top && State.index == i;
+                    clicked => { State.clicked(Zone.top, 0, i); }
+                }
+            }
+            if State.gamepad: VerticalLayout {
+                alignment: center;
+                padding-left: 6px;
+                KeyCap { text: "RB"; }
+            }
+        }
+    }
+    if State.bar-buttons: HorizontalLayout {
+        x: root.width - Theme.margin - self.width;
+        y: 14px;
+        width: 152px;
+        height: 44px;
+        spacing: 10px;
+        BarButton {
+            glyph: Glyph.search;
+            number: State.tabs.length;
+            label: "Search";
+        }
+        BarButton {
+            glyph: Glyph.settings;
+            number: State.tabs.length + 1;
+            label: "Settings";
+        }
+        profile := Rectangle {
+            property <int> number: State.tabs.length + 2;
+            property <bool> focused: State.zone == Zone.top && State.index == self.number;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: #4a4e52;
+            accessible-role: button;
+            accessible-label: "Account";
+            Label {
+                text: State.initial;
+                font-size: 17px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            if State.portrait != 0: Image {
+                width: 100%;
+                height: 100%;
+                source: State.picture(State.portrait);
+                image-fit: fill;
+            }
+            if profile.focused: Rectangle {
+                x: -5px;
+                y: -5px;
+                width: 54px;
+                height: 54px;
+                border-radius: 27px;
+                border-width: 3px;
+                border-color: white;
+            }
+            TouchArea { clicked => { State.clicked(Zone.top, 0, profile.number); } }
+        }
+    }
+}
+
+export component HintBar inherits Rectangle {
+    height: Theme.hints-height;
+    background: Theme.background;
+    Rectangle {
+        y: -26px;
+        height: 26px;
+        background: @linear-gradient(0deg, Theme.background 0%, Theme.background.transparentize(1) 100%);
+    }
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.margin;
+        spacing: 26px;
+        alignment: end;
+        for hint in State.hints: HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                KeyCap { text: hint.key; }
+            }
+            Label {
+                text: hint.label;
+                color: Theme.secondary;
+                font-size: 15px;
+                font-weight: 500;
+            }
+        }
+    }
+}
+
+component BackdropLayer inherits Image {
+    in property <Layer> layer;
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: root.layer.height;
+    source: root.layer.art == 0 ? @image-url("") : State.picture(root.layer.art);
+    image-fit: fill;
+    animate opacity { duration: Theme.fade; }
+}
+
+// The picture behind Home and title pages. It stays while moving between them.
+export component Backdrop inherits Rectangle {
+    height: State.backdrop-second ? State.backdrop-b.height : State.backdrop-a.height;
+    animate height { duration: Theme.fade; easing: ease-out; }
+    // Fades follow the picture into the page colour at the left, the top, and the bottom.
+    property <color> dark: Theme.background;
+    clip: true;
+    // The lower one stays solid under the upper one, or the page would show through both.
+    BackdropLayer {
+        layer: State.backdrop-a;
+        opacity: State.backdrop-second && State.backdrop-b.art == 0 ? 0 : 1;
+    }
+    BackdropLayer {
+        layer: State.backdrop-b;
+        opacity: State.backdrop-second ? 1 : 0;
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, root.dark.transparentize(0.06) 0%, root.dark.transparentize(0.14) 30%,
+            root.dark.transparentize(0.5) 50%, root.dark.transparentize(0.9) 72%, root.dark.transparentize(1) 100%);
+    }
+    Rectangle {
+        height: 150px;
+        y: 0;
+        background: @linear-gradient(180deg, root.dark.transparentize(0.14) 0%, root.dark.transparentize(0.4) 48%, root.dark.transparentize(1) 100%);
+    }
+    Rectangle {
+        height: root.height * 0.56;
+        y: root.height - self.height;
+        background: @linear-gradient(0deg, root.dark 0%, root.dark 6%, root.dark.transparentize(0.14) 28%,
+            root.dark.transparentize(0.7) 66%, root.dark.transparentize(1) 100%);
+    }
+}
+
+// The large heading of Home and title pages.
+component LeadView inherits Rectangle {
+    property <float> phase: State.lead-drawn ? 1 : 0;
+    animate phase { duration: Theme.fade; easing: ease-out; }
+    VerticalLayout {
+        opacity: 0.2 + 0.8 * (State.lead-turn ? root.phase : 1 - root.phase);
+        x: Theme.margin;
+        width: min(620px, root.width - 2 * Theme.margin);
+        height: root.height;
+        alignment: end;
+        Text {
+            text: State.lead.title;
+            color: Theme.text;
+            font-size: State.lead.small-title ? 40px : 54px;
+            font-weight: 700;
+            letter-spacing: State.lead.small-title ? -0.4px : -0.8px;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: State.lead-height < 200px ? 52px : State.lead.small-title ? 104px : 70px;
+        }
+        if State.lead.facts != "": VerticalLayout {
+            padding-top: 10px;
+            Label {
+                text: State.lead.facts;
+                color: #dcdedf;
+                font-weight: 500;
+                height: 26px;
+            }
+        }
+        if State.lead.overview != "" && State.lead.overview-lines > 0: VerticalLayout {
+            padding-top: 12px;
+            Text {
+                width: min(580px, root.width - 2 * Theme.margin);
+                height: min(self.preferred-height, State.lead.overview-lines * 25px);
+                text: State.lead.overview;
+                color: #dcdedf;
+                font-size: 18px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        if State.lead.note != "": HorizontalLayout {
+            padding-top: 18px;
+            spacing: 14px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                ProgressBar {
+                    width: 220px;
+                    value: State.lead.progress;
+                }
+            }
+            Label {
+                text: State.lead.note;
+                color: #dcdedf;
+                font-size: 16px;
+                font-weight: 500;
+            }
+        }
+        if State.actions.length > 0: Rectangle {
+            height: 76px;
+        }
+    }
+    if State.actions.length > 0: HorizontalLayout {
+        x: Theme.margin - State.actions-offset;
+        animate x { duration: Theme.slide; easing: Theme.ease; }
+        y: root.height - 52px;
+        height: 52px;
+        spacing: 12px;
+        alignment: start;
+        for action[i] in State.actions: Button {
+            action: action;
+            focused: State.zone == Zone.lead && State.index == i;
+            clicked => { State.clicked(Zone.lead, 0, i); }
+        }
+    }
+}
+
+// The selected title stays above the shelves; the selected shelf is always in the same place.
+export component HomePage inherits Rectangle {
+    LeadView {
+        y: 0;
+        height: State.lead-height;
+    }
+    Rectangle {
+        y: State.rows-top;
+        height: root.height - self.y;
+        clip: true;
+        for row[i] in State.rows: RowView {
+            x: 0;
+            y: row.top - State.scroll;
+            width: root.width;
+            height: 332px;
+            shelf: row;
+            number: i;
+            opacity: self.y < -40px ? 0 : 1;
+            animate y { duration: Theme.slide; easing: Theme.ease; }
+            animate opacity { duration: Theme.fade; }
+        }
+    }
+}
+
+export component TitlePage inherits Rectangle {
+    clip: true;
+    page := Rectangle {
+        y: -State.scroll;
+        height: root.height;
+        animate y { duration: Theme.slide; easing: Theme.ease; }
+        LeadView {
+            y: 0;
+            height: State.lead-height;
+        }
+        for row[i] in State.rows: RowView {
+            x: 0;
+            y: row.top;
+            width: root.width;
+            height: 332px;
+            shelf: row;
+            number: i;
+        }
+    }
+}
+
+export component LibraryPage inherits Rectangle {
+    Rectangle {
+        y: 144px;
+        height: root.height - self.y;
+        clip: true;
+        Rectangle {
+            x: Theme.margin;
+            y: 20px - State.grid-scroll;
+            width: 0;
+            height: 0;
+            animate y { duration: Theme.slide; easing: Theme.ease; }
+            for card in State.grid: CardView {
+                x: mod(card.index, State.columns) * 164px;
+                y: floor(card.index / State.columns) * 292px;
+                card: card;
+                shape: Shape.grid;
+                focused: State.zone == Zone.grid && State.index == card.index;
+                clicked => { State.clicked(Zone.grid, 0, card.index); }
+            }
+        }
+    }
+    if State.searching: TextField {
+        x: Theme.margin;
+        y: 80px;
+        width: min(520px, root.width - 2 * Theme.margin - 220px);
+        glyph: Glyph.search;
+        placeholder: "Search films, series, and episodes";
+        text: State.query;
+        field: 3;
+        focused: State.zone == Zone.tools;
+        clicked => { State.clicked(Zone.tools, 0, 0); }
+    }
+    if !State.searching: HorizontalLayout {
+        x: Theme.margin - 14px;
+        y: 86px;
+        height: 40px;
+        spacing: 6px;
+        alignment: start;
+        for filter[i] in State.filters: Segment {
+            inset: 14px;
+            text: filter;
+            filled: true;
+            current: State.filter == i;
+            focused: State.zone == Zone.tools && State.index == i;
+            clicked => { State.clicked(Zone.tools, 0, i); }
+        }
+    }
+    HorizontalLayout {
+        x: root.width - Theme.margin - self.width;
+        y: 86px;
+        width: self.preferred-width;
+        height: 40px;
+        spacing: 14px;
+        alignment: end;
+        Label {
+            text: State.count;
+            color: Theme.secondary;
+            font-size: 17px;
+        }
+        if !State.searching: Segment {
+            inset: 14px;
+            text: "Sort: " + State.sort;
+            filled: true;
+            current: true;
+            focused: State.zone == Zone.tools && State.index == State.filters.length;
+            clicked => { State.clicked(Zone.tools, 0, State.filters.length); }
+        }
+    }
+    if State.letters.length > 0: Rectangle {
+        property <length> pitch: min(22px, (root.height - 150px - Theme.hints-height) / State.letters.length);
+        x: root.width - 48px;
+        y: 146px;
+        width: 28px;
+        height: parent.height;
+        for letter[i] in State.letters: Rectangle {
+            property <bool> focused: State.zone == Zone.letters && State.index == i;
+            y: i * parent.pitch;
+            height: parent.pitch;
+            border-radius: 5px;
+            background: self.focused ? white : transparent;
+            Label {
+                width: 100%;
+                height: 100%;
+                text: letter;
+                color: parent.focused ? Theme.background : State.letter == i ? white : Theme.secondary;
+                font-size: 14px;
+                font-weight: State.letter == i ? 700 : 600;
+                horizontal-alignment: center;
+                overflow: clip;
+            }
+            TouchArea { clicked => { State.clicked(Zone.letters, 0, i); } }
+        }
+    }
+    if State.letters.length == 0 && State.grid-visible < 1: Rectangle {
+        x: root.width - 35px;
+        y: 158px;
+        width: 5px;
+        height: root.height - 158px - Theme.hints-height - 16px;
+        border-radius: 3px;
+        background: Theme.surface;
+        Rectangle {
+            height: max(24px, parent.height * State.grid-visible);
+            y: (parent.height - self.height) * State.grid-position;
+            border-radius: 3px;
+            background: #9a9ea2;
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    property <bool> narrow: root.width < 1000px;
+    property <length> list-top: root.narrow ? 164px : 104px;
+    Label {
+        x: Theme.margin;
+        y: 100px;
+        height: 48px;
+        text: "Settings";
+        font-size: 36px;
+        font-weight: 700;
+    }
+    Rectangle {
+        x: root.narrow ? Theme.margin - 20px : 352px;
+        y: root.list-top;
+        width: root.narrow ? root.width - 2 * Theme.margin + 40px : min(872px, root.width - 408px);
+        height: root.height - self.y - Theme.hints-height;
+        clip: true;
+        Rectangle {
+            y: -State.settings-scroll;
+            height: 0;
+            animate y { duration: Theme.slide; easing: Theme.ease; }
+            Highlight {
+                y: State.settings-row * 60px;
+                width: 100%;
+                height: 56px;
+                shown: State.zone == Zone.settings;
+            }
+            for item[i] in State.settings: MenuRow {
+                y: i * 60px;
+                width: 100%;
+                item: item;
+                focused: State.zone == Zone.settings && State.index == i;
+                clicked => { State.clicked(Zone.settings, 0, i); }
+                slid(fraction) => { State.volume(fraction); }
+            }
+        }
+    }
+}
+
+export component SignInPage inherits Rectangle {
+    VerticalLayout {
+        width: min(440px, root.width - 2 * Theme.margin);
+        height: self.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(24px, (root.height - self.height) / 2 - 10px);
+        spacing: 14px;
+        Label {
+            text: "Sofafin";
+            font-size: 36px;
+            font-weight: 700;
+        }
+        Label {
+            text: "Sign in to your Jellyfin server.";
+            color: Theme.secondary;
+            height: 34px;
+            vertical-alignment: top;
+        }
+        TextField {
+            placeholder: "Server address";
+            text: State.server;
+            field: 0;
+            focused: State.zone == Zone.form && State.index == 0;
+            clicked => { State.clicked(Zone.form, 0, 0); }
+        }
+        TextField {
+            placeholder: "Username";
+            text: State.username;
+            field: 1;
+            focused: State.zone == Zone.form && State.index == 1;
+            clicked => { State.clicked(Zone.form, 0, 1); }
+        }
+        TextField {
+            placeholder: "Password";
+            text: State.password;
+            password: true;
+            field: 2;
+            focused: State.zone == Zone.form && State.index == 2;
+            clicked => { State.clicked(Zone.form, 0, 2); }
+        }
+        Rectangle {
+            property <bool> focused: State.zone == Zone.form && State.index == 3;
+            height: 48px;
+            border-radius: 8px;
+            background: self.focused ? white : #ffffff00;
+            animate background { duration: Theme.quick; }
+            accessible-role: checkbox;
+            accessible-label: "Stay signed in";
+            accessible-checked: State.remember;
+            Rectangle {
+                x: 12px;
+                width: 24px;
+                height: 24px;
+                border-radius: 5px;
+                border-width: State.remember ? 0px : 2px;
+                border-color: parent.focused ? Theme.background : Theme.secondary;
+                background: !State.remember ? transparent : parent.focused ? Theme.background : white;
+                if State.remember: Icon {
+                    width: 18px;
+                    height: 18px;
+                    glyph: Glyph.check;
+                    color: State.zone == Zone.form && State.index == 3 ? white : Theme.background;
+                }
+            }
+            Label {
+                x: 50px;
+                height: 100%;
+                text: "Stay signed in";
+                color: parent.focused ? Theme.background : Theme.text;
+            }
+            TouchArea { clicked => { State.clicked(Zone.form, 0, 3); } }
+        }
+        for name[i] in ["Sign in", "Settings"]: Rectangle {
+            property <bool> focused: State.zone == Zone.form && State.index == i + 4;
+            height: 52px;
+            border-radius: 8px;
+            background: self.focused ? white : i == 0 ? Theme.button : #ffffff00;
+            animate background { duration: Theme.quick; }
+            accessible-role: button;
+            accessible-label: name;
+            Label {
+                text: name;
+                color: parent.focused ? Theme.background : i == 0 ? Theme.text : Theme.secondary;
+                font-weight: 600;
+            }
+            TouchArea { clicked => { State.clicked(Zone.form, 0, i + 4); } }
+        }
+    }
+}

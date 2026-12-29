@@ -17,7 +17,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Distro, desktop/Gaming Mode, GPU/driver, controller, display, Qt/libmpv, Jellyfin version.
+      description: Distro, desktop/Gaming Mode, GPU/driver, controller, display, libmpv, Jellyfin version.
     validations:
       required: true
   - type: textarea

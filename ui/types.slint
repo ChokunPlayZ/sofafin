@@ -1,0 +1,214 @@
+// Everything the interface shows. Rust fills in these values and handles every callback;
+// components only draw them.
+
+export enum Page { connecting, sign-in, home, library, title, settings, player }
+
+// Groups of focusable things.
+export enum Zone { none, top, lead, row, tools, grid, letters, form, settings, menu, prompt, seek, controls }
+
+export enum Glyph {
+    none, audio, check, heart, heart-filled, info, left, next, options, pause, play, quality,
+    restart, right, search, settings, sort, stop, subtitles,
+}
+
+export enum MenuKind { action, option, toggle, choice, slider, text }
+
+export struct MenuItem {
+    label: string,
+    detail: string,
+    kind: MenuKind,
+    value: string,
+    fraction: float,
+    checked: bool,
+    enabled: bool,
+    // No earlier or later choice.
+    first: bool,
+    last: bool,
+}
+
+export struct Action { glyph: Glyph, label: string }
+
+export struct Hint { key: string, label: string }
+
+export enum Shape { wide, poster, grid, person, tabs }
+
+export struct Card {
+    // Position within its list. Only cards near the visible area exist.
+    index: int,
+    // Identifies a picture for `State.picture`; 0 for none.
+    art: int,
+    title: string,
+    detail: string,
+    progress: float,
+    watched: bool,
+    // Stands in for a title that is still loading.
+    blank: bool,
+}
+
+export struct Row {
+    shape: Shape,
+    heading: string,
+    // Shown instead of cards.
+    message: string,
+    top: length,
+    offset: length,
+    selected: int,
+    cards: [Card],
+}
+
+// A backdrop picture. Two of them alternate, so that one can fade into the other.
+export struct Layer { art: int, height: length }
+
+export struct Lead {
+    title: string,
+    facts: string,
+    overview: string,
+    overview-lines: int,
+    note: string,
+    progress: float,
+    small-title: bool,
+}
+
+export struct Span { start: float, end: float, label: string }
+
+export struct Playback {
+    title: string,
+    detail: string,
+    ends: string,
+    overview: string,
+    position: string,
+    duration: string,
+    played: float,
+    buffered: float,
+    covered: bool,
+    status: string,
+    controls: bool,
+    pause-screen: bool,
+    // The next episode fills the window, with the video in a corner.
+    credits: bool,
+    // Width of the picture divided by its height.
+    aspect: float,
+}
+
+export struct Preview {
+    shown: bool,
+    at: float,
+    time: string,
+    context: string,
+    sheet: int,
+    column: int,
+    row: int,
+    tile-width: int,
+    tile-height: int,
+}
+
+export enum PromptKind { none, skip, next }
+
+export struct PromptView {
+    kind: PromptKind,
+    label: string,
+    heading: string,
+    title: string,
+    detail: string,
+    overview: string,
+    art: int,
+    // How far the credits are, up to the moment the next episode starts.
+    progress: float,
+}
+
+export global State {
+    in property <Page> page;
+    in property <Zone> zone;
+    in property <int> row;
+    in property <int> index;
+    // Each of these changes to fade in what has just been replaced: a page, or Home's title.
+    in property <bool> page-turn;
+    in property <bool> lead-turn;
+    // These follow once the change is on screen. Drawing something new for the first time can
+    // take longer than a frame, and animations would lose that time.
+    in property <bool> page-drawn;
+    in property <bool> lead-drawn;
+    in property <bool> credits-drawn;
+    in property <Layer> backdrop-a;
+    in property <Layer> backdrop-b;
+    // Which of the two is wanted. `b` is drawn over `a`.
+    in property <bool> backdrop-second;
+
+    in property <[string]> tabs;
+    in property <int> tab: -1;
+    in property <length> tabs-offset;
+    in property <string> initial;
+    in property <int> portrait;
+    in property <bool> bar-solid;
+    in property <bool> bar-buttons;
+    in property <bool> gamepad;
+    in property <[Hint]> hints;
+
+    in property <Lead> lead;
+    in property <length> lead-height;
+    in property <[Action]> actions;
+    in property <length> actions-offset;
+    in property <[Row]> rows;
+    in property <length> rows-top;
+    in property <length> scroll;
+    in property <string> status;
+
+    in property <[string]> filters;
+    in property <int> filter;
+    in property <string> sort;
+    in property <string> count;
+    in property <bool> searching;
+    in property <string> query;
+    in property <[Card]> grid;
+    in property <int> columns: 7;
+    in property <length> grid-scroll;
+    in property <float> grid-visible: 1;
+    in property <float> grid-position;
+    in property <[string]> letters;
+    in property <int> letter: -1;
+
+    in property <string> server;
+    in property <string> username;
+    in property <string> password;
+    in property <bool> remember;
+
+    in property <[MenuItem]> settings;
+    in property <int> settings-row;
+    in property <length> settings-scroll;
+
+    in property <bool> menu-open;
+    in property <string> menu-title;
+    in property <string> menu-text;
+    in property <length> menu-width;
+    in property <int> menu-index;
+    in property <length> menu-scroll;
+    // How much of the dialog's text does not fit.
+    in-out property <length> menu-overflow;
+    in property <[MenuItem]> menu;
+
+    in property <Playback> playback;
+    in property <[Action]> controls;
+    in property <[float]> marks;
+    in property <[Span]> spans;
+    in property <Preview> preview;
+    in property <PromptView> prompt;
+    // mpv's picture, while it does not fill the window.
+    in property <image> video;
+
+    pure callback picture(int) -> image;
+    callback key(string, bool, bool) -> bool;
+    callback edited(int, string);
+    callback clicked(Zone, int, int);
+    callback clicked-away();
+    callback wheel(length);
+    callback seek(float, bool);
+    callback seek-cancelled();
+    callback volume(float);
+    callback pointer-moved();
+    // The text field that has the keyboard, or -1.
+    in-out property <int> active-field: -1;
+    // Raised by Rust to learn where the focused text field is.
+    in property <int> locate;
+    callback located(length, length, length, length);
+}
+

@@ -19,7 +19,7 @@ Actual codec support depends on the linked libmpv/FFmpeg and available decoder
 drivers. The profile advertises common video containers/codecs and text/embedded
 subtitle formats; it does not certify every combination on every GPU.
 
-Select a media version in detail-page playback settings before starting. A
+Select a media version in **Options** on the title's page before starting. A
 specified version is respected during negotiation. In-player quality and track
 changes renegotiate when necessary and preserve source position and pause state.
 Transcoded seeks request a new stream at the chosen source position, keeping the
@@ -34,8 +34,8 @@ libmpv tracks; source indexes are not assumed to equal mpv track IDs.
 
 The profile includes external SRT, ASS, SSA, SubRip, and VTT, plus embedded PGS/DVD
 subtitles. Delivery and burn-in behavior also depend on the server's negotiated
-response. External subtitle URLs must have the server's origin. Track names and
-resolved automatic choices appear in playback settings; media info includes
+response. External subtitle URLs must have the server's origin. The menus name the
+track that an automatic choice resolves to; media info includes
 container, bitrate, size, codecs, resolution, and source tracks.
 
 The application requests stereo audio. It exposes theme-song volume separately;
@@ -53,10 +53,10 @@ speed and buffer progress are displayed when mpv reports them.
 
 Only after the current episode is cached to its end does Sofafin negotiate and
 prebuffer the next episode. A cache stopped at its memory limit is not considered
-fully buffered. Autoplay and Start now reuse the prepared session/cache. Both
+fully buffered. Autoplay and Play now reuse the prepared session/cache. Both
 episode caches may coexist, so total memory can exceed one cache's limits.
 
-Closing the next-episode prompt, stopping, selecting another title, or changing
+Choosing Watch credits, stopping, selecting another title, or changing
 playback options discards speculative playback and requests cleanup of unused
 transcodes. Failed or unfinished prefetch falls back to a normal next-episode
 load. Cache sizes and autoplay behavior currently have no global UI preference.
@@ -78,10 +78,9 @@ Next-episode ordering, countdown, cancellation, and focus are described in the
 
 ## Hardware decoding and rendering
 
-The application embeds libmpv's OpenGL render API in a Qt Quick framebuffer.
-Normal video playback requires that native renderer. `QT_QUICK_BACKEND=software`
-is for headless UI validation; test executables use a separate software mpv render
-surface and do not validate the production video surface.
+libmpv draws into the window's OpenGL framebuffer, and the interface is drawn on top.
+Playback requires OpenGL; the automated tests decode without drawing and do not
+validate the video surface.
 
 On Linux, Automatic hardware decoding tries VA-API, VA-API copy, NVDEC, and NVDEC
 copy, falling back to software. Older mpv versions that reject decoder lists use

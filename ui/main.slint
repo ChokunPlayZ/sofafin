@@ -1,0 +1,183 @@
+import "fonts/HankenGrotesk-Regular.ttf";
+import "fonts/HankenGrotesk-Medium.ttf";
+import "fonts/HankenGrotesk-SemiBold.ttf";
+import "fonts/HankenGrotesk-Bold.ttf";
+import { Page, State, Zone } from "types.slint";
+import { Theme } from "theme.slint";
+import { Highlight, Label, MenuRow } from "widgets.slint";
+import { Backdrop, HintBar, HomePage, LibraryPage, SettingsPage, SignInPage, TitlePage, TopBar } from "browse.slint";
+import { PlayerPage } from "player.slint";
+
+export * from "types.slint";
+
+component Menu inherits Rectangle {
+    // From 0 to 1 as the menu opens.
+    in property <float> shown;
+    background: #080809a8;
+    opacity: root.shown;
+    // Also keeps clicks from what is behind while the menu fades away.
+    TouchArea { clicked => { if (State.menu-open) { State.clicked-away(); } } }
+    panel := Rectangle {
+        y: (root.height - self.height) / 2 + (1 - root.shown) * 18px;
+        property <length> heading: State.menu-title == "" ? 0px : 46px;
+        // Long text scrolls, so that some of the menu always shows.
+        property <length> room: root.height - 72px - self.heading - min(State.menu.length, 3) * 52px;
+        property <length> body: State.menu-text == "" ? 0px : min(text.preferred-height + 24px, max(60px, self.room));
+        property <length> wanted: 24px + self.heading + self.body + State.menu.length * 52px;
+        width: min(State.menu-width, root.width - 48px);
+        height: min(self.wanted, root.height - 48px);
+        border-radius: 12px;
+        background: Theme.surface;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #00000099;
+        // Presses between items must not close the menu.
+        TouchArea { }
+        Label {
+            x: 32px;
+            y: 18px;
+            width: parent.width - 64px;
+            height: 30px;
+            text: State.menu-title;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        flick := Flickable {
+            property <length> overflow: max(0px, text.preferred-height - self.height);
+            property <length> scrolled: State.menu-scroll;
+            property <string> content: State.menu-text;
+            // Pointers scroll on their own, so a new text or size starts from the known position.
+            function follow() { self.content-y = -min(self.scrolled, self.overflow); }
+            x: 32px;
+            y: 12px + parent.heading + 8px;
+            width: parent.width - 64px;
+            height: max(0px, parent.body - 24px);
+            content-height: text.preferred-height;
+            interactive: self.overflow > 0px;
+            init => { State.menu-overflow = self.overflow; }
+            changed overflow => {
+                State.menu-overflow = self.overflow;
+                self.follow();
+            }
+            changed scrolled => { self.follow(); }
+            changed content => { self.follow(); }
+            text := Text {
+                width: flick.width;
+                text: State.menu-text;
+                color: State.menu-title == "" ? Theme.text : Theme.secondary;
+                font-size: 17px;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            x: 12px;
+            y: 12px + parent.heading + parent.body;
+            width: parent.width - 24px;
+            height: parent.height - self.y - 12px;
+            clip: true;
+            Rectangle {
+                y: -clamp(State.menu-index * 52px - parent.height / 2 + 26px, 0px, max(0px, State.menu.length * 52px - parent.height));
+                height: 0;
+                animate y { duration: Theme.quick; easing: ease-out; }
+                Highlight {
+                    y: State.menu-index * 52px;
+                    width: 100%;
+                    height: 52px;
+                    shown: State.menu.length > 0;
+                }
+                for item[i] in State.menu: MenuRow {
+                    y: i * 52px;
+                    width: 100%;
+                    height: 52px;
+                    item: item;
+                    focused: State.menu-index == i;
+                    clicked => { State.clicked(Zone.menu, 0, i); }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Sofafin";
+    icon: @image-url("../assets/logo.svg");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 320px;
+    min-height: 240px;
+    background: State.page == Page.player ? black : Theme.background;
+    default-font-family: "Hanken Grotesk";
+    default-font-size: 18px;
+
+    forward-focus: keys;
+    // Text fields take the keyboard only while they are selected.
+    property <bool> editing: !State.menu-open && ((State.page == Page.sign-in && State.zone == Zone.form && State.index < 3)
+        || (State.page == Page.library && State.searching && State.zone == Zone.tools));
+    // False while another window has the keyboard.
+    out property <bool> active: self.editing ? State.active-field >= 0 : keys.has-focus;
+    changed editing => { if (!self.editing) { keys.focus(); } }
+
+    property <float> turn: State.page-drawn ? 1 : 0;
+    animate turn { duration: Theme.fade; easing: ease-out; }
+    // From 0 to 1 as a page appears.
+    property <float> entered: State.page-turn ? root.turn : 1 - root.turn;
+
+    property <float> menu-shown: State.menu-open ? 1 : 0;
+    animate menu-shown { duration: Theme.quick; easing: ease-out; }
+
+    // The video moves between the largest picture that fits the window and a box in the
+    // corner. Rust draws it into `State.video` while it is `aside`, else into the window.
+    out property <bool> aside: State.page == Page.player && (State.playback.credits || self.shrink > 0);
+    out property <float> shrink: State.page == Page.player && State.playback.credits && State.credits-drawn ? 1 : 0;
+    animate shrink { duration: State.page == Page.player ? 480ms : 0ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    property <float> aspect: State.playback.aspect > 0 ? State.playback.aspect : 16 / 9;
+    out property <length> picture-width: min(root.width, root.height * root.aspect);
+    out property <length> picture-height: root.picture-width / root.aspect;
+    property <length> widest-box: min(root.width * 0.42, root.height * 0.42 * root.aspect);
+    out property <length> box-width: root.widest-box;
+    out property <length> box-height: root.box-width / root.aspect;
+
+    keys := FocusScope {
+        key-pressed(event) => { State.key(event.text, event.repeat, false) ? accept : reject }
+
+        TouchArea {
+            scroll-event(event) => {
+                State.wheel(event.delta-y);
+                accept
+            }
+        }
+        if State.page != Page.player: Backdrop {
+            y: State.page == Page.title ? -State.scroll : 0px;
+            animate y { duration: Theme.slide; easing: Theme.ease; }
+        }
+        if State.page != Page.player: Rectangle {
+            y: (1 - root.entered) * 12px;
+            height: parent.height;
+            opacity: 0.25 + 0.75 * root.entered;
+            if State.page == Page.home: HomePage { }
+            if State.page == Page.title: TitlePage { }
+            if State.page == Page.library: LibraryPage { }
+            if State.page == Page.settings: SettingsPage { }
+            if State.page == Page.sign-in: SignInPage { }
+        }
+        if State.page == Page.player: PlayerPage {
+            aside: root.aside;
+            shrink: root.shrink;
+            picture-width: root.picture-width;
+            picture-height: root.picture-height;
+            box-width: root.box-width;
+            box-height: root.box-height;
+        }
+
+        if State.status != "": Label {
+            y: State.page == Page.library ? 164px : parent.height / 2 - 20px;
+            x: State.page == Page.library ? Theme.margin : (parent.width - self.width) / 2;
+            height: 40px;
+            text: State.status;
+            color: Theme.secondary;
+            font-size: 19px;
+        }
+        if State.tabs.length > 0: TopBar { y: 0; }
+        if State.hints.length > 0: HintBar { y: parent.height - self.height; }
+        if root.menu-shown > 0: Menu { shown: root.menu-shown; }
+    }
+}

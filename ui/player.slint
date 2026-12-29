@@ -1,0 +1,471 @@
+import { Glyph, PromptKind, State, Zone } from "types.slint";
+import { Theme } from "theme.slint";
+import { Appear, Button, Icon, Label } from "widgets.slint";
+
+component SeekBar inherits Rectangle {
+    property <bool> focused: State.zone == Zone.seek;
+    property <float> shown: State.preview.shown ? State.preview.at : State.playback.played;
+    property <length> thickness: root.focused ? 10px : 8px;
+    height: 30px;
+    accessible-role: slider;
+    accessible-label: "Position";
+    accessible-value: State.playback.position;
+
+    for span in State.spans: Rectangle {
+        x: root.width * span.start;
+        y: -20px;
+        width: root.width * (span.end - span.start);
+        height: 25px;
+        Label {
+            y: 0;
+            x: min(0px, root.width - parent.x - self.width);
+            text: span.label;
+            font-size: 15px;
+            font-weight: 600;
+            overflow: clip;
+            height: 20px;
+        }
+        Rectangle {
+            y: 21px;
+            height: 4px;
+            border-radius: 2px;
+            background: white;
+        }
+    }
+    Rectangle {
+        height: root.thickness;
+        border-radius: 2px;
+        background: #ffffff45;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * State.playback.buffered;
+            background: #ffffff54;
+        }
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            background: white;
+        }
+    }
+    // Gaps between chapters.
+    for mark in State.marks: Rectangle {
+        x: root.width * mark - 1.5px;
+        width: 3px;
+        height: root.thickness;
+        background: #08080a;
+    }
+    Rectangle {
+        property <length> size: root.focused ? 28px : 18px;
+        x: root.width * root.shown - self.size / 2;
+        width: self.size;
+        height: self.size;
+        border-radius: self.size / 2;
+        background: white;
+        if root.focused: Rectangle {
+            x: -4px;
+            y: -4px;
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            border-width: 4px;
+            border-color: white;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                border-width: 4px;
+                border-color: Theme.background;
+                background: white;
+            }
+        }
+    }
+    touch := TouchArea {
+        moved => {
+            if (self.pressed) { State.seek(self.mouse-x / self.width, false); }
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) { State.seek(self.mouse-x / self.width, false); }
+                if (event.kind == PointerEventKind.up) { State.seek(self.mouse-x / self.width, true); }
+            }
+            if (event.kind == PointerEventKind.cancel) { State.seek-cancelled(); }
+        }
+    }
+}
+
+component PreviewView inherits Rectangle {
+    width: 288px;
+    height: State.preview.sheet != 0 ? 180px : 40px;
+    border-radius: 8px;
+    background: black;
+    clip: true;
+    if State.preview.sheet != 0: Image {
+        width: 100%;
+        height: 100%;
+        source: State.picture(State.preview.sheet);
+        source-clip-x: State.preview.column * State.preview.tile-width;
+        source-clip-y: State.preview.row * State.preview.tile-height;
+        source-clip-width: State.preview.tile-width;
+        source-clip-height: State.preview.tile-height;
+        image-fit: contain;
+    }
+    Rectangle {
+        y: parent.height - 36px;
+        height: 36px;
+        background: #080809d6;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
+            Label {
+                horizontal-stretch: 1;
+                text: State.preview.context;
+                font-size: 16px;
+                font-weight: 600;
+            }
+            Label {
+                text: State.preview.time;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: clip;
+            }
+        }
+    }
+    Rectangle {
+        border-width: 3px;
+        border-radius: 8px;
+        border-color: white;
+    }
+}
+
+component Spinner inherits Rectangle {
+    width: 56px;
+    height: 56px;
+    Path {
+        property <angle> turn: 360deg * mod(animation-tick(), 1s) / 1s;
+        width: 100%;
+        height: 100%;
+        viewbox-width: 56;
+        viewbox-height: 56;
+        stroke: white;
+        stroke-width: 5px;
+        MoveTo { x: 28 + 24 * cos(parent.turn); y: 28 + 24 * sin(parent.turn); }
+        ArcTo {
+            x: 28 + 24 * cos(parent.turn + 100deg);
+            y: 28 + 24 * sin(parent.turn + 100deg);
+            radius-x: 24;
+            radius-y: 24;
+            sweep: true;
+        }
+    }
+}
+
+// The next episode, and what to do about it. The video plays in the corner above.
+component CreditsView inherits Rectangle {
+    // From 0 to 1 as the video leaves for its corner. The text waits until it is almost there.
+    // What is fully transparent is not drawn, so nothing here is, to be ready in time.
+    in property <float> shown;
+    property <float> text-shown: clamp((root.shown - 0.75) / 0.25, 0.01, 1);
+    opacity: max(root.shown, 0.01);
+    // Where the video ends.
+    in property <length> below;
+    property <length> column: min(620px, root.width - 2 * Theme.margin);
+    // Heading, title, facts, and buttons come first.
+    property <length> room: root.height - root.below - 56px - 24px - 212px;
+    clip: true;
+
+    if State.prompt.art != 0: Appear {
+        Image {
+            width: 100%;
+            height: 100%;
+            source: State.picture(State.prompt.art);
+            image-fit: cover;
+        }
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, #131415f2 0%, #131415d9 45%, #131415a6 100%);
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: parent.height * 0.6;
+        background: @linear-gradient(0deg, #131415f2 0%, #13141500 100%);
+    }
+    VerticalLayout {
+        x: Theme.margin;
+        y: 0;
+        width: root.column;
+        height: root.height - 56px;
+        opacity: root.text-shown;
+        alignment: end;
+        Label {
+            height: 26px;
+            text: State.prompt.heading;
+            color: Theme.secondary;
+            font-weight: 600;
+        }
+        VerticalLayout {
+            padding-top: 6px;
+            Label {
+                height: 52px;
+                text: State.prompt.title;
+                font-size: 40px;
+                font-weight: 700;
+            }
+        }
+        VerticalLayout {
+            padding-top: 6px;
+            Label {
+                height: 26px;
+                text: State.prompt.detail;
+                color: #dcdedf;
+                font-weight: 500;
+            }
+        }
+        if State.prompt.overview != "" && root.room >= 37px: VerticalLayout {
+            padding-top: 12px;
+            Text {
+                height: min(self.preferred-height, clamp(floor((root.room - 12px) / 25px), 1, 4) * 25px);
+                text: State.prompt.overview;
+                color: #dcdedf;
+                font-size: 18px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            padding-top: 24px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                for action[i] in [
+                    { glyph: Glyph.play, label: "Play now" },
+                    { glyph: Glyph.none, label: "Watch credits" },
+                    { glyph: Glyph.stop, label: "Stop" },
+                ]: Button {
+                    action: action;
+                    inset: root.width < 700px ? 14px : 22px;
+                    focused: State.zone == Zone.prompt && State.index == i;
+                    // Not before they can be seen, nor while they fade away.
+                    clicked => { if (State.playback.credits && root.text-shown > 0.5) { State.clicked(Zone.prompt, 0, i); } }
+                }
+            }
+        }
+    }
+    // Fills up until the next episode starts.
+    Rectangle {
+        y: parent.height - self.height;
+        height: 5px;
+        opacity: root.text-shown;
+        background: #ffffff2e;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(State.prompt.progress, 0, 1);
+            background: white;
+        }
+    }
+}
+
+// Drawn over the video. Nothing here may be opaque across the window once a frame is ready.
+export component PlayerPage inherits Rectangle {
+    // The video is a picture that can move, from 0, where it fills the window, to 1, in the corner.
+    in property <bool> aside;
+    in property <float> shrink;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    in property <length> box-width;
+    in property <length> box-height;
+
+    Rectangle {
+        background: black;
+        opacity: State.playback.covered ? 1 : 0;
+        visible: self.opacity > 0;
+        // Hides at once, and uncovers the first frame gently.
+        animate opacity { duration: State.playback.covered ? 0ms : 300ms; }
+    }
+
+    TouchArea {
+        clicked => { State.clicked-away(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move) { State.pointer-moved(); }
+        }
+        mouse-cursor: State.playback.controls || State.playback.credits ? MouseCursor.default : MouseCursor.none;
+    }
+
+    if root.aside: CreditsView {
+        shown: root.shrink;
+        below: box.y + root.box-height;
+    }
+    box := Rectangle {
+        function between(full: length, small: length) -> length { full + (small - full) * root.shrink }
+        x: self.between((root.width - root.picture-width) / 2, root.width - Theme.margin - root.box-width);
+        y: self.between((root.height - root.picture-height) / 2, 40px);
+        width: self.between(root.picture-width, root.box-width);
+        height: self.between(root.picture-height, root.box-height);
+        visible: root.aside && !State.playback.covered;
+        border-radius: 12px * root.shrink;
+        background: black;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: State.video;
+            image-fit: fill;
+        }
+        // Back to the whole window.
+        TouchArea {
+            enabled: State.playback.credits;
+            mouse-cursor: pointer;
+            clicked => { State.clicked(Zone.prompt, 0, 1); }
+        }
+    }
+
+    Rectangle {
+        opacity: State.playback.pause-screen ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 400ms; }
+        background: @linear-gradient(90deg, #080809e6 0%, #080809a0 45%, #08080940 100%);
+        VerticalLayout {
+            x: Theme.margin;
+            width: min(620px, root.width - 2 * Theme.margin);
+            alignment: center;
+            spacing: 12px;
+            Label {
+                text: "Paused";
+                color: Theme.secondary;
+                font-weight: 600;
+            }
+            Text {
+                text: State.playback.title;
+                color: Theme.text;
+                font-size: 40px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            if State.playback.detail != "": Label {
+                text: State.playback.detail;
+                font-size: 20px;
+                font-weight: 500;
+            }
+            Text {
+                height: min(self.preferred-height, 150px);
+                text: State.playback.overview;
+                color: #dcdedf;
+                font-size: 18px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+    }
+
+    overlay := Rectangle {
+        property <bool> shown: State.playback.controls;
+        opacity: self.shown ? 1 : 0;
+        visible: self.opacity > 0;
+        // Out of the way sooner when the next episode takes their place.
+        animate opacity { duration: State.playback.credits ? 90ms : 200ms; }
+
+        Rectangle {
+            y: parent.height - self.height;
+            height: 380px;
+            background: @linear-gradient(0deg, #080809f0 0%, #080809cc 45%, #08080900 100%);
+        }
+        Rectangle {
+            y: 0;
+            height: 210px;
+            background: @linear-gradient(180deg, #080809d1 0%, #0808098c 43%, #08080900 100%);
+        }
+        Label {
+            x: Theme.margin;
+            y: 34px;
+            width: parent.width - 2 * Theme.margin - 180px;
+            height: 32px;
+            text: State.playback.title;
+            font-size: 26px;
+            font-weight: 700;
+        }
+        Label {
+            x: Theme.margin;
+            y: 67px;
+            width: parent.width - 2 * Theme.margin - 180px;
+            height: 26px;
+            text: State.playback.detail;
+            color: #e2e4e5;
+        }
+        Label {
+            x: parent.width - Theme.margin - self.width;
+            y: 36px;
+            height: 28px;
+            text: State.playback.ends;
+            color: #e2e4e5;
+        }
+
+        bar := SeekBar {
+            x: Theme.margin;
+            y: parent.height - 160px;
+            width: parent.width - 2 * Theme.margin;
+        }
+        Label {
+            x: Theme.margin;
+            y: parent.height - 126px;
+            height: 24px;
+            text: State.playback.position;
+            color: #e2e4e5;
+            font-size: 17px;
+            font-weight: 500;
+        }
+        Label {
+            x: parent.width - Theme.margin - self.width;
+            y: parent.height - 126px;
+            height: 24px;
+            text: State.playback.duration;
+            color: #e2e4e5;
+            font-size: 17px;
+            font-weight: 500;
+        }
+        HorizontalLayout {
+            x: Theme.margin;
+            y: parent.height - 84px;
+            width: parent.width - 2 * Theme.margin;
+            height: 52px;
+            spacing: 12px;
+            for control[i] in State.controls: HorizontalLayout {
+                horizontal-stretch: i == 1 ? 1 : 0;
+                alignment: start;
+                Button {
+                    action: control;
+                    inset: root.width < 1000px ? 14px : 22px;
+                    focused: State.zone == Zone.controls && State.index == i;
+                    clicked => { State.clicked(Zone.controls, 0, i); }
+                }
+            }
+        }
+        if State.preview.shown: PreviewView {
+            x: clamp(bar.x + bar.width * State.preview.at - self.width / 2, Theme.margin, parent.width - Theme.margin - self.width);
+            y: bar.y - 36px - self.height;
+        }
+    }
+
+    if State.prompt.kind == PromptKind.skip: Appear {
+        width: skip.preferred-width;
+        height: 52px;
+        x: root.width - Theme.margin - self.width;
+        y: root.height - (State.playback.controls ? 256px : 110px);
+        animate y { duration: 200ms; easing: Theme.ease; }
+        skip := Button {
+            action: { glyph: Glyph.next, label: State.prompt.label };
+            focused: State.zone == Zone.prompt;
+            clicked => { State.clicked(Zone.prompt, 0, 0); }
+        }
+    }
+
+    if State.playback.status != "": Appear {
+        Spinner { y: parent.height / 2 - 48px; }
+        Label {
+            y: parent.height / 2 + 24px;
+            height: 28px;
+            text: State.playback.status;
+            font-weight: 500;
+        }
+    }
+}

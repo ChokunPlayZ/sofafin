@@ -12,81 +12,91 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  DEBIAN_FRONTEND: noninteractive
+
 jobs:
-  linux:
-    name: Linux / ${{ matrix.build_type }}
+  test:
+    name: Lint and test
     runs-on: ubuntu-24.04
-    container: debian:13
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        build_type: [Debug, Release]
-    env:
-      DEBIAN_FRONTEND: noninteractive
+    container: rust:1-trixie
+    timeout-minutes: 40
     steps:
       - name: Install dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates git build-essential cmake ninja-build pkg-config python3 \
-            qt6-base-dev qt6-declarative-dev libqt6opengl6-dev libqt6svg6 \
-            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls \
-            qml6-module-qtquick-layouts qml6-module-qtquick-templates \
-            qml6-module-qtqml-workerscript libsdl2-dev libmpv-dev libavutil-dev \
-            ffmpeg mpv dbus-daemon fonts-dejavu-core desktop-file-utils
+            pkg-config libfontconfig-dev libmpv2 libsdl2-2.0-0 ffmpeg dbus-daemon desktop-file-utils
+          rustup component add rustfmt clippy
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check documentation and desktop entry
+        run: |
+          cargo xtask check-docs
+          desktop-file-validate packaging/moe.ckl.sofafin.desktop
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        env:
+          # Fail instead of skipping when libmpv, ffmpeg, or the private bus is missing.
+          SOFAFIN_REQUIRE_MEDIA: 1
+          SOFAFIN_TEST_BUS: 1
+          SOFAFIN_SCREENSHOTS: ${{ github.workspace }}/target/screenshots
+        run: |
+          mkdir -p target/screenshots
+          dbus-run-session -- cargo test --workspace --locked
+      - name: Save interface screenshots
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: interface-screenshots
+          path: target/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  package:
+    name: Install and package
+    runs-on: ubuntu-24.04
+    container: rust:1-trixie
+    timeout-minutes: 40
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig-dev libmpv2 libsdl2-2.0-0 desktop-file-utils
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Trust Git workspace in container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Check documentation and desktop entry
-        run: |
-          python3 scripts/check-docs.py
-          desktop-file-validate packaging/moe.ckl.sofafin.desktop
-      - name: Configure
-        run: >-
-          cmake -S . -B build -G Ninja
-          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
-      - name: Build
-        run: cmake --build build --parallel 2
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --output-junit test-results.xml
       - name: Check staged installation
         run: |
-          DESTDIR="$PWD/build/stage" cmake --install build
-          test -x build/stage/usr/bin/sofafin
-          test -f build/stage/usr/share/icons/hicolor/scalable/apps/moe.ckl.sofafin.svg
-          desktop-file-validate build/stage/usr/share/applications/moe.ckl.sofafin.desktop
-          python3 scripts/check-docs.py --root build/stage/usr/share/doc/Sofafin
-          QT_QPA_PLATFORM=offscreen build/stage/usr/bin/sofafin --version
-          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software XDG_CONFIG_HOME="$PWD/build/staged-config" \
-            build/stage/usr/bin/sofafin --windowed --smoke-test
+          DESTDIR="$PWD/target/stage" cargo xtask install --prefix /usr
+          test -f target/stage/usr/share/icons/hicolor/scalable/apps/moe.ckl.sofafin.svg
+          desktop-file-validate target/stage/usr/share/applications/moe.ckl.sofafin.desktop
+          cargo xtask check-docs --root target/stage/usr/share/doc/Sofafin
+          target/stage/usr/bin/sofafin --version
+          XDG_CONFIG_HOME="$PWD/target/smoke-config" target/stage/usr/bin/sofafin \
+            --smoke-test --screenshot target/sign-in.png
       - name: Package and rebuild source without Git
-        if: matrix.build_type == 'Release'
+        env:
+          # Reuse compiled dependencies.
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
-          python3 scripts/package-source.py
+          cargo xtask package-source
           cd dist
           sha256sum --check ./*.sha256
           tar -xzf sofafin-*.tar.gz
           cd sofafin-*/
-          python3 scripts/check-docs.py
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build build --parallel 2
-          QT_QPA_PLATFORM=offscreen ./build/sofafin --version
-      - name: Save test results
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: linux-${{ matrix.build_type }}-test-results
-          path: |
-            build/test-results.xml
-            build/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
-          retention-days: 14
+          cargo xtask check-docs
+          cargo build --release --locked
+          "$CARGO_TARGET_DIR/release/sofafin" --version
       - name: Save source snapshot
-        if: matrix.build_type == 'Release'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: source-snapshot

@@ -1,56 +1,61 @@
 # Architecture
 
-Sofafin is a single-process C++20/Qt Quick application. QML and SVG resources are
-embedded with Qt's resource system. There is no webview or separate backend server.
-CMake defines the version once and generates `Version.h`, used by the CLI and
-Jellyfin authorization header.
+Sofafin is a single-process Rust application with a [Slint](https://slint.dev)
+interface. Fonts, icons, and the compiled interface are part of the executable; there
+is no webview or separate backend. libmpv and SDL2 are loaded when the app starts, so
+building needs neither. The version comes from `Cargo.toml` and is used by the CLI
+and the Jellyfin authorization header.
 
-## Component map
+## Layers
 
-| Component | Responsibility |
-| --- | --- |
-| `src/main.cpp` | Qt application identity, flags, OpenGL selection, object/context setup, QML startup, smoke screenshot |
-| `src/Settings.*` | INI persistence, preference validation, device ID, one-time legacy migration, remembered token |
-| `src/JellyfinClient.*` | Qt Network transport, authorization, base-path URLs, JSON, timeout, same-origin API redirects |
-| `src/Playback.*` | Pure playback policy, device profile, source selection, URL validation, track/media/segment normalization |
-| `src/AppController.*` | Authentication, library/history/detail state, user actions, stream negotiation/reporting, themes, next episodes |
-| `src/MpvPlayer.*` | libmpv ownership, asynchronous commands/events, cached track state, buffering, speculative playlist entry |
-| `src/MpvVideo.*` | libmpv OpenGL renderer inside `QQuickFramebufferObject` |
-| `src/ScreenSaverInhibitor.*` | Asynchronous session D-Bus idle-inhibition lifecycle/retry |
-| `src/ControllerInput.*` | SDL polling, first recognized controller, key translation/repeat, analog timeline input, Steam keyboard URL |
-| `src/BlurHash.*` | BlurHash decoding and QML image provider |
-| `qml/Main.qml` | Window, sign-in, shelves/grid, search, global settings, exit handling |
-| `qml/DetailView.qml` | Details, season rows, expanded cast/chapters/options, focus restoration |
-| `qml/PlayerView.qml`, `qml/SeekBar.qml` | Video UI, focus, draft seeks, prompts, tracks/info, stop confirmation |
-| Other `qml/` components | Artwork, shelves, cards, buttons, selectors, loading skeletons |
-| `tests/` | Qt Test suites, fake network, local media/HTTP/D-Bus fixtures, opt-in real-server tools |
-| `packaging/` | Desktop launcher; executable/icon/desktop installation is in CMake |
-| `scripts/` | Documentation link checking and committed-tree source packaging |
+Each layer knows only the ones below it, and everything except the last is tested
+without a window.
 
-`sofafin-core` links Qt Core/Network. `sofafin-native` adds UI, controller,
-libmpv, OpenGL, and D-Bus integration. The application and native tests use those
-libraries. QML receives `App`, `Player`, `Preferences`, and `Controller` context
-objects, plus the registered `Sofafin 1.0` `MpvVideo` type.
+| Layer | Files | Responsibility |
+| --- | --- | --- |
+| Policy | `src/playback.rs`, `src/model.rs`, `src/format.rs`, `src/blurhash.rs` | Pure functions: device profile, source selection, URL checks, tracks, segments, JSON to `Item`, display text |
+| Services | `src/settings.rs`, `src/http.rs`, `src/jellyfin.rs`, `src/images.rs`, `src/inhibit.rs`, `src/sdl.rs`, `src/mpv/` | INI file, HTTP workers, authorization, artwork cache, screen saver, gamepad, libmpv |
+| Controller | `src/controller.rs` | Session, libraries, history, details, stream negotiation and reporting, themes, next episodes |
+| Shell | `src/shell.rs`, `src/player_ui.rs` | Which screen is open, what is focused, and what every key does |
+| View | `src/view.rs`, `ui/*.slint` | Copies the shell's state into the window; layout, drawing, animation |
+| Application | `src/app.rs`, `src/main.rs` | Connects window, gamepad, video output, and the 16 ms tick |
+
+Other folders: `src/tests/` and `src/testing.rs` (tests and fakes), `examples/`
+(live-server check), `xtask/` (documentation check, source archive, installation),
+and `packaging/` (desktop entry).
+
+## One tick
+
+A timer calls `App::tick` every 16 ms:
+
+1. Gamepad events become keys. A held direction repeats; on the timeline, the stick
+   scrubs instead.
+2. `Shell::tick` advances `Controller::tick`, which handles finished requests, mpv
+   events, and timers, and queues signals for what changed.
+3. Requested effects are carried out: quitting, fullscreen, Steam's keyboard.
+4. If anything changed, `View::sync` writes the state to Slint. Lists are compared
+   first, so only cards that differ are drawn again, and only cards near the screen
+   exist at all.
+
+Nothing on this thread waits. Requests, pictures, and D-Bus calls run on worker
+threads and are collected by polling; mpv commands are asynchronous.
 
 ## Data and request lifecycle
 
-1. Startup loads preferences and constructs the main video player, controller,
-   and application controller. The controller also owns a separate audio-only theme player.
-2. A saved session is validated through `Users/Me`; otherwise sign-in posts to
-   `Users/AuthenticateByName`. UI loading state stays active during restoration.
-3. Library and metadata responses normalize JSON into QVariant maps/lists for QML.
-   Request generations discard stale results after navigation or session changes.
-4. Playback posts a device profile/options to `Items/{id}/PlaybackInfo`.
-   `Playback::negotiate` chooses a valid source and authenticated media URL.
-5. The player loads asynchronously. Its event observations update position,
-   duration, buffering, track mappings, and EOF state. The controller reports
-   start/progress/stop and manages transcode cleanup.
-6. Once the active episode is fully cached, next-episode preparation can append
-   a speculative stream to mpv's playlist. Autoplay adopts it, while cancellation
-   discards it and cleans up the unused server transcode.
+1. A saved session is validated through `Users/Me`; otherwise sign-in posts to
+   `Users/AuthenticateByName`.
+2. Every request carries a tag naming its purpose and a generation. Navigating or
+   signing out advances the generation, and late replies are dropped.
+3. Playback posts a device profile and options to `Items/{id}/PlaybackInfo`.
+   `playback::negotiate` chooses a valid source and an authenticated media URL.
+4. The player loads it. Observed properties update position, buffering, tracks, and
+   the end of the file. The controller reports start, progress, and stop, and cleans
+   up transcodes.
+5. Once the active episode is fully cached, the next one can be appended to mpv's
+   playlist. Continuing adopts it; cancelling discards it and its server transcode.
 
-Theme requests have their own generation/context so moving within the same series
-does not restart the same song. They do not send video playback reports.
+Themes use their own player and generation, so moving within a series does not
+restart the song. They send no playback reports.
 
 ## Jellyfin API surface
 
@@ -74,32 +79,48 @@ See upstream [PlaybackInfo](https://github.com/jellyfin/jellyfin/blob/master/Jel
 and [media segment](https://github.com/jellyfin/jellyfin/blob/master/Jellyfin.Api/Controllers/MediaSegmentsController.cs)
 controllers for protocol definitions. Feature availability depends on the server.
 
-## Rendering and concurrency constraints
+## Video
 
-Qt's GUI/event loop owns application state. Network requests are asynchronous;
-callbacks must tolerate cancellation/stale generations. SDL is polled every 16 ms.
-Video rendering runs through Qt Quick's render integration; libmpv wakeups queue
-event processing back to the owning QObject. Render callbacks request Qt updates
-without directly manipulating GUI state from the render callback.
+Slint draws with OpenGL. Before each frame, a rendering notifier lets libmpv's
+[render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h) draw
+into the same framebuffer, and the interface is drawn on top. mpv's update callback
+only requests a redraw. Both renderers expect default OpenGL state, so it is reset
+before and after mpv draws.
 
-Avoid synchronous queries that can stall when a stream changes. Track-list data
-is observed/cached and selections are deferred until mappings arrive. The
-[historical usability report](usability-2026-10-17.md) records a related 4K freeze.
+Video fills the window at its physical size; the interface scale does not affect it.
+On the credits screen it does not fill the window. mpv then draws into a texture that
+Slint places like any other picture, so it can move, scale, and have round corners.
+`MainWindow.aside` decides between the two ways, and `shrink` says how far the video has moved.
 
-Do not substitute Vulkan auto-probing for the Linux decoder allowlist. Production
-rendering uses [libmpv's render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h)
-and [Qt's framebuffer integration](https://doc.qt.io/qt-6/qquickframebufferobject.html).
-UI software tests use a different video render path; both need coverage.
+Do not substitute Vulkan auto-probing for the Linux decoder allowlist: creating a
+Vulkan device can abort inside gamescope's injected layer.
+
+## Animation
+
+Slint animates properties in `ui/*.slint`; Rust only sets the values they move towards.
+To fade in something whose content is replaced in place, such as a page or Home's title,
+Rust flips a boolean in `State` (`page-turn`, `lead-turn`). Backdrops alternate between
+two pictures, so that the old one stays until the new one covers it. New elements fade in
+with `Appear`. Durations are in `ui/theme.slint`.
+
+Drawing a page for the first time can take longer than a frame. Fades of pages and titles,
+and the move to the credits screen, therefore start once the renderer reports that the
+new content has been drawn (`page-drawn`, `lead-drawn`, `credits-drawn`).
+
+On Windows, Slint skips every animation when the system's animation effects are off, and
+each change happens at once. Its Linux backend does not check for such a setting.
 
 ## Boundaries to preserve
 
 - Use the server base path consistently; do not discard reverse-proxy paths.
 - Keep authenticated API redirects same-origin, reject foreign playback/subtitle
   URLs, and avoid putting token-bearing URLs in user-visible errors/logs.
+- Never make a synchronous mpv call. Rendering shares the interface thread, and mpv
+  may be waiting for the renderer.
 - Preserve position and pause state across stream changes, including transcoded offsets.
 - Finish old reporting/transcode lifecycles before abandoning or replacing a session.
 - Keep draft seeking separate from committed playback changes.
-- Keep focus reachable with a controller, including popups and scaled/scrolling views.
+- Keep everything reachable with a controller, including menus and long lists.
 - Do not apply main-video watch reporting or idle inhibition to theme audio.
 
 See [testing](testing.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) before changing

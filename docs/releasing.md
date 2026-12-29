@@ -13,8 +13,8 @@ publish a repository, push a tag, or create a hosted release.
 - [ ] Choose/configure the canonical public repository and issue tracker. Enable
   private vulnerability reporting or add a monitored contact to `SECURITY.md`.
   No remote URL is assumed by the repository files.
-- [ ] Build/test Debug and Release; review skips, not only CTest's overall exit code.
-- [ ] Run the optional direct/transcoding and UI checks against a disposable
+- [ ] Run the full test suite with nothing skipped, and build the release executable.
+- [ ] Run the optional live-server check against a disposable
   server account; record Jellyfin version and results.
 - [ ] Complete the [hardware matrix](testing.md#hardware-release-checks), especially
   physical Steam Deck, Steam keyboard, native OpenGL, audio, controller hotplug,
@@ -30,8 +30,8 @@ CI alone cannot close these hardware gates.
 
 ## Versioning and changelog
 
-Use `MAJOR.MINOR.PATCH` in `project(Sofafin VERSION ...)` in `CMakeLists.txt`.
-CMake generates the version used by `--version` and the Jellyfin client header;
+Use `MAJOR.MINOR.PATCH` as `version` in `Cargo.toml`, and run `cargo check` so that
+`Cargo.lock` follows. `--version` and the Jellyfin client header use it;
 do not hard-code another runtime version. Update documentation examples when the
 release version changes.
 
@@ -41,24 +41,21 @@ limits. Do not invent release dates or server/hardware compatibility claims.
 During the 0.x preview period, behavior/settings may change; document migration
 or compatibility impact in every release.
 
-Commit the reviewed release files before making the tag. The packaging script
+Commit the reviewed release files before making the tag. `cargo xtask package-source`
 archives a selected **committed** tree and intentionally excludes local changes.
 
 ## Validate the release candidate
 
 ```sh
-cmake -S . -B build-release-check -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build build-release-check --parallel 4
-ctest --test-dir build-release-check --output-on-failure
-python3 scripts/check-docs.py
+SOFAFIN_REQUIRE_MEDIA=1 SOFAFIN_TEST_BUS=1 dbus-run-session -- cargo test --workspace --locked
+cargo xtask check-docs
 desktop-file-validate packaging/moe.ckl.sofafin.desktop
-DESTDIR="$PWD/build-release-check/stage" cmake --install build-release-check
-python3 scripts/check-docs.py --root build-release-check/stage/usr/share/doc/Sofafin
-QT_QPA_PLATFORM=offscreen build-release-check/stage/usr/bin/sofafin --version
+DESTDIR="$PWD/target/stage" cargo xtask install --prefix /usr
+cargo xtask check-docs --root target/stage/usr/share/doc/Sofafin
+target/stage/usr/bin/sofafin --smoke-test
 ```
 
-Repeat with a Debug build, or review both CI matrix results. Read verbose test
-output for skips. Run the staged executable on a native desktop for actual video,
+Review the CI results as well. Run the staged executable on a native desktop for actual video,
 then carry out the live and hardware checks in [testing](testing.md). Include the
 build commit and sanitized test evidence in the release record.
 
@@ -69,20 +66,19 @@ After the release files are committed and the working tree is clean:
 ```sh
 git status --short
 git tag -a v0.1.0 -m 'Sofafin 0.1.0 preview'
-python3 scripts/package-source.py --ref v0.1.0
+cargo xtask package-source --ref v0.1.0
 ```
 
 Use a signed tag instead if you maintain a signing key. These commands are a
-maintainer example, not actions run automatically by CI. The script needs Git and
-Python 3 and creates:
+maintainer example, not actions run automatically by CI. The command needs Git and creates:
 
 - `dist/sofafin-0.1.0.tar.gz`, rooted at `sofafin-0.1.0/`.
 - `dist/sofafin-0.1.0.tar.gz.sha256`, containing the archive's SHA-256 digest.
 
 It reads the version and GPL license from the selected commit, rejects a numeric
-release tag that disagrees with the CMake version, and refuses to overwrite an
+release tag that disagrees with the version in `Cargo.toml`, and refuses to overwrite an
 existing output. Use `--output-dir /another/directory` for a separate candidate.
-Because `git archive` is used, untracked settings, build directories, local `.env`
+Because `git archive` is used, untracked settings, build output, local `.env`
 files, and Git metadata are excluded. Accidentally committed secrets are still
 included, so a source/history review remains necessary.
 
@@ -94,16 +90,16 @@ sha256sum --check sofafin-0.1.0.tar.gz.sha256
 tar -tzf sofafin-0.1.0.tar.gz
 tar -xzf sofafin-0.1.0.tar.gz
 cd sofafin-0.1.0
-python3 scripts/check-docs.py
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build --parallel 4
-QT_QPA_PLATFORM=offscreen ./build/sofafin --version
+cargo xtask check-docs
+cargo test --workspace --locked
+cargo build --release --locked
+./target/release/sofafin --version
 ```
 
-Inspect the archive list for source, QML, assets, tests, packaging, scripts,
-documentation, policies, and `LICENSE`, with no build/test-account artifacts.
-Build the archive with `BUILD_TESTING=ON` as well if it differs from the tested
-checkout. A checksum detects file changes; it is not an author signature.
+Inspect the archive list for source, interface files, assets, packaging,
+documentation, policies, `Cargo.lock`, and `LICENSE`, with no build or test-account
+artifacts. The archive does not contain the Rust dependencies, which Cargo downloads;
+use `cargo vendor` for an offline build. A checksum detects file changes; it is not an author signature.
 
 ## Publish
 
@@ -125,19 +121,19 @@ repository write permissions. No automatic hosted-release workflow is enabled.
 
 ## Downstream packaging
 
-- Build with `-DBUILD_TESTING=OFF` for the shipping executable after testing the
-  candidate with tests enabled. Use CMake's GNU install directories and `DESTDIR`.
+- Build with `cargo xtask install --prefix /usr` and `DESTDIR`. The executable's
+  dependencies are locked by `Cargo.lock`; vendor them if the build has no network.
 - Ship the `sofafin` executable, `moe.ckl.sofafin.desktop`, matching hicolor icon,
-  project license, notices, and documentation. Do not ship test executables or the
-  test-only hardware guard. The desktop file starts `sofafin --fullscreen`.
-- Declare runtime dependencies on matching Qt libraries, QML modules, SVG/platform
-  plugins, SDL2, libmpv, and platform graphics/audio libraries. Qt D-Bus is required.
-  The normal app does not need the `mpv` or `ffmpeg` command-line executables.
+  project license, notices, and documentation. The desktop file starts
+  `sofafin --fullscreen`.
+- Declare runtime dependencies on libmpv, SDL2, fontconfig, and the platform's OpenGL
+  driver. libmpv and SDL2 are loaded at run time, so automatic dependency detection
+  does not find them. The `mpv` and `ffmpeg` commands are not needed.
 - Keep the corresponding GPL source available for the binaries you distribute,
   including local patches/build material as applicable. Include the actual bundled
   dependency notices/source obligations; see [THIRD_PARTY.md](../THIRD_PARTY.md).
 - Test the package in a clean target environment. A working binary on the build
-  machine does not establish Qt/glibc/libmpv compatibility on SteamOS.
+  machine does not establish glibc/libmpv compatibility on SteamOS.
 - Do not label a bare staged install tarball as a portable bundle. Flatpak/AppImage
   need separate manifests, dependency/license inventory, sandbox permissions, and
   physical device validation before they are supported release formats.

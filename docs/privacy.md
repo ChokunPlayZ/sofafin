@@ -7,7 +7,7 @@ in the application. Checking for/installing updates is manual.
 ## Stored data
 
 The [settings file](configuration.md#settings-file) stores preferences, the server
-URL, username, and a generated device UUID. If Keep me signed in is selected, it
+URL, username, and a generated device UUID. If Stay signed in is selected, it
 also stores the user ID and an access token. Passwords are used for authentication
 and are not saved to disk by Sofafin.
 
@@ -16,7 +16,7 @@ writes. A process running as your user, an administrator, or a backup containing
 the file can still read the token. There is no system-keyring integration yet.
 
 Playback caching uses libmpv's in-memory cache; offline downloads and a persistent
-media-download library are not implemented. Qt, the operating system, graphics
+media-download library are not implemented. Artwork is kept in memory only. The operating system, graphics
 drivers, and the configured server can maintain their own caches and logs.
 
 ## Network behavior
@@ -31,7 +31,7 @@ and video requests go to the configured server. Playback start/progress/stop,
 favorite changes, and watched/unwatched changes update that account. The server
 operator can see these requests and your client IP address.
 
-Qt API requests verify TLS and follow same-origin redirects. Playback negotiation
+API requests verify TLS and follow same-origin redirects. Playback negotiation
 and external subtitle setup reject URLs outside the configured origin (scheme,
 host, and effective port). Subsequent media fetching is handled by libmpv/FFmpeg;
 this is not a network sandbox for a malicious server's redirects or playlists.
@@ -54,4 +54,4 @@ server-side session. Keep settings backups and test screenshots private when the
 contain account information or personal library names.
 
 Use the process in [SECURITY.md](../SECURITY.md) for vulnerabilities and the
-[testing guide](testing.md#live-server-checks) for disposable-account checks.
+[testing guide](testing.md#live-server-check) for disposable-account checks.

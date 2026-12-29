@@ -14,9 +14,9 @@ For a first installation, read [installation](installation.md), then the
 | [Troubleshooting](troubleshooting.md) | Common failures and useful diagnostics |
 | [Privacy](privacy.md) | Stored data, network requests, account changes, credential handling |
 | [Architecture](architecture.md) | Components, lifecycles, API surface, design constraints |
-| [Testing](testing.md) | Test suites, live-server checks, screenshots, hardware matrix |
+| [Testing](testing.md) | Automated tests, live-server check, screenshots, hardware matrix |
 | [Releasing](releasing.md) | Release gates, versioning, source archives, publication, downstream packaging |
-| [Usability report, 17 October 2026](usability-2026-10-17.md) | Historical live-server validation and its hardware limitations |
+| [Usability report, 17 October 2026](usability-2026-10-17.md) | Historical live-server validation of the Qt version |
 
 Project policies: [contributing](../CONTRIBUTING.md), [security](../SECURITY.md),
 [third-party dependencies](../THIRD_PARTY.md), [changelog](../CHANGELOG.md), and
@@ -24,21 +24,22 @@ Project policies: [contributing](../CONTRIBUTING.md), [security](../SECURITY.md)
 
 ## Support and limitations
 
-The current target is Linux movie and TV playback with Qt Quick and OpenGL.
+The current target is Linux movie and TV playback with OpenGL.
 The application identifies itself as `Sofafin`, its executable is `sofafin`, and
 its desktop ID is `moe.ckl.sofafin`. Older source history uses `JF-Gamescope`.
 
-- The app is fully tested in gamescope running on CachyOS Deckify. Other hardware
-  and distributions require separate validation.
-- Headless software rendering validates the UI and decoding; it does not validate
-  the application's native OpenGL video surface or audio output.
-- Qt 6.5 is the declared minimum. CI uses Debian 13's packaged Qt; it does not
-  establish compatibility with every Qt release or Linux distribution.
+- The Rust version has not been validated in gamescope, on a Steam Deck, or on other
+  Linux hardware yet. The Qt version that preceded it was tested on CachyOS Deckify.
+- Automated tests draw the interface in software and decode without video output; they
+  do not validate the OpenGL video surface or audio output.
+- CI builds and tests on Debian 13; it does not establish compatibility with every
+  Linux distribution or mpv release.
 - There is no fixed, verified minimum Jellyfin server version yet. Basic movie/TV
   APIs are required; optional server features determine segments, themes, and trickplay.
 - Only username/password sign-in is implemented. Quick Connect, SSO/browser
   sign-in, and multiple simultaneous server profiles are unavailable.
-- HDR output, surround passthrough, Windows, and macOS are not validated. The
+- HDR output, surround passthrough, and macOS are not validated. The app runs on
+  Windows for development, but is not packaged or supported there. The
   player requests stereo audio and does not expose passthrough controls.
 - Flatpak/AppImage and other bundled distribution formats are pending.
 - Persistent playback queues, Live TV, music screens, and playlists are deferred.

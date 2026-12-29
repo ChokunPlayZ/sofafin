@@ -1,20 +1,21 @@
 # Contributing to Sofafin
 
 Sofafin currently focuses on Linux movie and TV playback with controller-friendly
-Qt Quick navigation. Read the [backlog](BACKLOG.md) and
+navigation. Read the [backlog](BACKLOG.md) and
 [support boundaries](docs/README.md#support-and-limitations) before proposing a
 large feature. Use an issue to describe the user problem and discuss scope.
 
 ## Development setup
 
-Follow [installation](docs/installation.md) for dependencies, then configure a
-Debug build with `BUILD_TESTING=ON`. The [architecture guide](docs/architecture.md)
+Follow [installation](docs/installation.md) for dependencies, then use `cargo run`
+and `cargo test`. The [architecture guide](docs/architecture.md)
 maps the code, and [testing](docs/testing.md) explains local and opt-in live checks.
 The app does not require a server account to compile or run its normal tests.
 
-Use C++20 and the existing four-space C++/QML style. Prefer asynchronous network
-and mpv operations; discard stale callbacks using the controller's generation
-patterns. Keep keyboard/gamepad focus usable, use accessible names for controls,
+Format with `cargo fmt` and keep `cargo clippy` free of warnings. Never block the
+interface thread: network and mpv operations are asynchronous, and late replies are
+discarded by generation. Keep drawing in `ui/` and behaviour in Rust, where it can be
+tested without a window. Every `unsafe` block states why it is sound. Keep keyboard/gamepad focus usable, use accessible names for controls,
 and handle missing artwork, optional server features, and empty libraries.
 
 ## Submit a change
@@ -31,7 +32,7 @@ and handle missing artwork, optional server features, and empty libraries.
 
 Use imperative commit subjects describing one coherent change. There is no
 required issue-number format. Do not include credentials, personal server data,
-generated build trees, settings, recordings, or private screenshots in commits.
+build output, settings, recordings, or private screenshots in commits.
 
 Avoid logging authenticated URLs, tokens, request bodies containing passwords,
 or complete server responses. Preserve base-path/same-origin behavior and clean

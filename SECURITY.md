@@ -29,8 +29,9 @@ No email address is currently designated in this repository.
   sandbox for untrusted media servers or their network redirects.
 - Media/artwork URLs may contain tokens. Logs, process arguments, crash reports,
   proxy logs, screenshots, and settings backups can expose private information.
-- The app normally runs with your desktop user's permissions. Keep Qt, SDL2,
-  libmpv, FFmpeg, graphics drivers, and OS packages updated.
+- The app normally runs with your desktop user's permissions. Keep SDL2,
+  libmpv, FFmpeg, graphics drivers, and OS packages updated. Rust dependencies are
+  compiled in, so their fixes require a new build.
 
 If a token is exposed, revoke its session/device on Jellyfin. Removing a local
 file or redacting a later copy does not invalidate already copied credentials.

@@ -8,38 +8,42 @@ password. Use the server's root or configured base path, not `/web/` or a browse
 page URL. URLs with embedded credentials, queries, or fragments are rejected.
 HTTPS certificates must be trusted; HTTP sends credentials without encryption.
 
-Select a field and press A, tap it, or press F2 to request Steam's on-screen
+With a field selected, press A on a controller or F2 to request Steam's on-screen
 keyboard. Steam must be running and registered to handle `steam://` URLs. Text is
 sent to the focused field, including masked password fields. A physical keyboard
 works without Steam. Enter advances through the form.
 
-**Keep me signed in** stores a reusable access token, not the password. On the
+**Stay signed in** stores a reusable access token, not the password. On the
 next launch a loading screen remains until session restoration completes. An
 expired session asks you to sign in again. Open Settings and choose **Sign out**
 to clear the token and request logout on the server. See [privacy](privacy.md).
 
 ## Browse your libraries
 
-Home shows continue watching, next episodes, and recent titles. Top tabs follow
-the server's video-library names and order. Use LB/RB or Page Up/Page Down to
-change tabs. Libraries and folders open in a poster grid with pagination, filters
-for favorites/watched status, and sorting by name, date added, or rating.
-Y / F opens search while browsing.
+Home shows continue watching, next episodes, and recent titles, with the focused title
+described above them. The tabs at the top follow the server's video libraries and their
+order; LB/RB or Page Up/Page Down changes tabs.
 
-Select a title to open its full-screen details, with artwork, ratings, genres,
-overview, playback actions, favorites, and watched/unwatched actions. Cast,
-chapters, and playback settings expand independently. Resume shows saved playback
-progress. Choose a chapter to start from that point.
+A library is a grid of posters that loads further titles as you scroll. Above it are
+filters for favorites and watched status, and sorting by name, date added, or rating.
+Sorted by name, a larger library has an A–Z index at its right edge: move right past the
+last poster, then choose a letter. Choosing it again shows everything.
 
-A series has one episode row per season. **Episodes** jumps to the rows; opening
-an episode shows its own details. B returns to the same season and episode
-selection. An episode's series or Season link returns to the appropriate series
-location. Skeletons and BlurHash placeholders appear while content loads.
+Y / F or the magnifying glass opens search, which updates as you type.
 
-Themes supplied by Jellyfin play on details pages, including a series theme
-inherited by its episodes. The same theme continues across related series/episode
-navigation. Leaving details or starting video stops it. Theme volume and the
-on/off switch are in Settings; missing themes are ignored.
+Select a title to open its page, with artwork, ratings, genres, and overview. From there
+you can play, resume, or restart it, mark it as a favorite or watched, and choose
+playback options. Chapters and cast are below; choose a chapter to start from that point.
+
+A series shows one season at a time. Move along the season names to change the episodes
+below them. **Play** continues the episode in progress, or the next unwatched one. Select
+an episode to play it, or press X / Space for its own page. B returns to the same season
+and episode, and an episode's page links back to its series.
+
+Themes supplied by Jellyfin play on title pages, including a series theme inherited by
+its episodes. The same theme continues between a series and its episodes. Leaving the
+page or starting video stops it. Theme volume and the on/off switch are in Settings;
+missing themes are ignored.
 
 ## Controls
 
@@ -49,7 +53,7 @@ on/off switch are in Settings; missing themes are ignored.
 | A | Enter | Activate selection; pause/resume when video has focus |
 | A in a field | F2 | Request Steam keyboard |
 | B | Escape | Back, dismiss dialog/controls, cancel seek, or stop confirmation |
-| X | Space | Pause / resume video |
+| X | Space | Pause / resume video; open the focused title's page while browsing |
 | Y | F | Search while browsing |
 | LB / RB | Page Up / Page Down | Cycle library tabs |
 | Menu / Start | F1 | Global Settings |
@@ -68,26 +72,27 @@ are hidden. Small deflections move slowly, full deflections move faster, and
 holding the stick accelerates. D-pad Left/Right and keyboard arrows also open a
 preview. Jellyfin trickplay thumbnails appear when available.
 
-- A / Enter commits the preview. B / Escape cancels it.
+- A / Enter commits the preview, or pauses when there is none. B / Escape cancels it.
 - Pointer dragging seeks when released.
-- Down from the video selects an available skip/next-episode prompt, otherwise the timeline.
-- Down from a prompt reaches the timeline; Down again reaches pause, playback settings, and stop.
-- Up from the timeline focuses an available prompt, including a dismissed prompt.
-  With no prompt, Up hides the controls.
+- Down from the video selects an available skip button, otherwise the timeline.
+- Down from there reaches the timeline; Down again reaches the buttons.
+- Up from the timeline returns to the skip button or next episode, also after dismissing it.
+  With neither, Up hides the controls.
 
-The timeline displays chapter ticks, colored media segments, and a legend. The
+The timeline shows where chapters start and names media segments. The
 preview shows the chapter and segment at the draft position. Download speed,
 buffer progress, estimated end time, and episode details appear when available.
 
 ## Playback choices and stopping
 
-Expand playback settings on the detail page to choose quality, tracks, and a
-media version before starting. The player's playback settings group quality,
-audio, subtitles, and media information. Automatic track labels name the resolved
-track; long names also appear in tooltips/media info. In-player quality and track
+Choose **Options** on a title's page to set quality, tracks, and a media version before
+starting. The player has separate Audio, Subtitles, and Quality buttons; media
+information is at the end of Quality, or on View / I, and is also in Options before
+starting. Up and Down scroll it when it is long. Automatic names the track it
+resolves to. In-player quality and track
 changes keep the current position and pause state. See [playback](playback.md).
 
-B / Escape hides controls and prompts. Press it again, or choose Stop, to open a
+B / Escape hides controls and prompts first. Press it again, or choose Stop, to open a
 confirmation. Playback pauses while the dialog is open. **Keep playing** is
 focused initially; B / Escape cancels and restores the previous pause state.
 After ten seconds paused without input, the video dims and shows the title.
@@ -100,15 +105,19 @@ a skip button. These ranges come from Jellyfin, or from explicitly named chapter
 when the server provides no media segments. See [segment behavior](playback.md#chapters-segments-and-trickplay).
 
 Episodes continue in server order, including across seasons. During the final
-30 seconds, a translucent next-episode prompt displays the next title and a
-countdown following the current playback position. If a final skip segment
-reaches the end, the prompt can start at that segment instead.
+30 seconds, the video moves to a small box in the top right corner and keeps playing,
+while the rest of the window shows the next episode and a countdown to its start. If a
+final skip segment reaches the end, this starts at that segment instead. While the
+playback controls are showing, it waits for them to hide.
 
-- **Start now** switches immediately to the next episode.
-- **Close** cancels autoplay for this episode and exits the player when it ends.
-- B / Escape hides the prompt while keeping autoplay enabled. Up from the
-  timeline restores and focuses it; Down from the video focuses Start now.
-- Left/Right moves between Start now and Close. Pausing also pauses the countdown.
+- **Play now** switches immediately to the next episode.
+- **Watch credits** returns the video to the whole window, cancels autoplay for this
+  episode, and exits the player when it ends. Clicking the small video does the same.
+- **Stop** exits the player without asking.
+- B / Escape returns to the whole window while keeping autoplay enabled. Up from the
+  timeline brings the next episode back.
+- Left/Right moves between the buttons, and Down leads to the timeline. Pausing also
+  pauses the countdown.
 
 The next episode starts from its beginning, retaining the current quality choice
 and using its own default tracks. Missing next-episode data, the final episode,

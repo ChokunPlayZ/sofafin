@@ -4,22 +4,24 @@
 
 A native, controller-first Jellyfin client for Linux, designed for Steam Deck and
 gamescope. Browse movies and shows, resume watching, and play video through
-embedded libmpv. C++20, Qt 6 Quick, and SDL2; the interface runs without a browser.
+embedded libmpv. Written in Rust with a Slint interface; it runs without a browser.
 
-**Status: early preview, targeting 0.1.0.** The app is fully tested in gamescope
-running on CachyOS Deckify. No Flatpak, AppImage, or bundled binary is provided yet.
+**Status: early preview, targeting 0.1.0.** The application was recently rewritten
+in Rust, and that version has not been validated on a Steam Deck or in gamescope yet.
+No Flatpak, AppImage, or bundled binary is provided.
 See [known limitations](docs/README.md#support-and-limitations) before installing.
 
 ## Features
 
 - Server sign-in, optional remembered sessions, profile images, and sign-out.
-- Home shelves, server library tabs, search, folders, pagination, filters, and sorting.
-- Full-screen movie, series, and episode details with artwork, cast, chapters,
-  favorites, watched status, and optional theme songs.
+- Home shelves, a tab for every library, live search, filters, sorting, and an A–Z index.
+- Movie, series, and episode pages with artwork, cast, chapters, favorites, watched
+  status, and optional theme songs.
 - Direct play or Jellyfin HLS transcoding; quality, audio, subtitle, and version
   selection; resume, seek previews, trickplay, chapter markers, and skip segments.
 - Automatic next episodes, with prebuffering once the current episode is fully cached.
-- Gamepad, keyboard, and pointer navigation; scalable UI, fullscreen, and accent colors.
+- Gamepad, keyboard, and pointer navigation, and an interface that scales from a
+  handheld to a television.
 
 Sofafin needs your own Jellyfin server and account. It does not provide media and
 is an independent project, unaffiliated with Jellyfin or Valve.
@@ -30,10 +32,8 @@ Install the [build dependencies](docs/installation.md#dependencies), then run fr
 an extracted source release or a checkout:
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build --parallel 4
-ctest --test-dir build --output-on-failure
-./build/sofafin --windowed
+cargo build --release --locked
+./target/release/sofafin --windowed
 ```
 
 Enter your server's full base URL, username, and password. A / F2 opens Steam's
@@ -44,11 +44,11 @@ permissions. Passwords are not saved. See [privacy](docs/privacy.md).
 Optional user installation:
 
 ```sh
-cmake --install build --prefix "$HOME/.local"
+cargo xtask install --prefix "$HOME/.local"
 ```
 
-This installs the executable, desktop entry, icon, and documentation; runtime
-libraries still come from your system. See [installation and upgrades](docs/installation.md).
+This installs the executable, desktop entry, icon, and documentation; libmpv and
+SDL2 still come from your system. See [installation and upgrades](docs/installation.md).
 For Gaming Mode, add Sofafin to Steam as a non-Steam game, choose a **Gamepad**
 Steam Input template, and use `--fullscreen`. See [Steam Deck setup](docs/installation.md#steam-deck-and-gaming-mode).
 
@@ -60,7 +60,7 @@ Steam Input template, and use `--fullscreen`. See [Steam Deck setup](docs/instal
 | A | Enter | Select; pause when the video has focus |
 | A in a text field | F2 | Open Steam keyboard |
 | B | Escape | Back, dismiss controls, cancel a seek, or confirm stopping |
-| X | Space | Pause / resume |
+| X | Space | Pause / resume; details of the focused title while browsing |
 | Y | F | Search while browsing |
 | LB / RB | Page Up / Page Down | Cycle Home and library tabs |
 | Menu / Start | F1 | Settings |

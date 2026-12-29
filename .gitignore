@@ -1,9 +1,5 @@
-/build*/
-/.cache/
-*.user
+/target/
 /dist/
-/CMakeUserPresets.json
 .env
 .env.*
 !.env.example
-__pycache__/
