@@ -16,7 +16,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crc32fast = "1"
 flate2 = "1"
 getrandom = "0.3"
-glow = "0.17"
+glow = "0.18"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 libloading = "0.9"
 open = "5"
