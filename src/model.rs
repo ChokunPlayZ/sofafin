@@ -185,7 +185,7 @@ impl Item {
         Item {
             title: text(o, "Name").to_string(),
             year: integer(o, "ProductionYear").filter(|&year| year > 0),
-            overview: text(o, "Overview").to_string(),
+            overview: clean_overview(text(o, "Overview")),
             runtime: ticks / TICKS,
             position_ticks: position,
             progress: progress(position, ticks),
@@ -268,5 +268,94 @@ pub struct PlayOptions {
 impl Default for PlayOptions {
     fn default() -> PlayOptions {
         PlayOptions { quality: 0, audio: AUTOMATIC, subtitle: AUTOMATIC, source_id: String::new() }
+    }
+}
+
+/// Turns HTML line breaks and common entities in Jellyfin overviews into plain text.
+pub fn clean_overview(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(normalized.len());
+    let mut rest = normalized.as_str();
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let after_lt = &rest[lt + 1..];
+        let Some(gt) = after_lt.find('>') else {
+            out.push_str(&rest[lt..]);
+            rest = "";
+            break;
+        };
+        let raw_tag = &after_lt[..gt];
+        let trimmed_tag = raw_tag.trim();
+        let lower = trimmed_tag.to_ascii_lowercase();
+        let compact = lower.trim_start_matches('/').trim_end_matches('/').trim();
+        let is_html_tag = !raw_tag.starts_with(char::is_whitespace);
+        match compact {
+            "br" if is_html_tag => out.push('\n'),
+            "p" if is_html_tag => {
+                if !out.is_empty() && !out.ends_with("\n\n") {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push('\n');
+                }
+            }
+            tag if is_html_tag && tag.starts_with("p ") && tag.contains('=') => {
+                if !out.is_empty() && !out.ends_with("\n\n") {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push('\n');
+                }
+            }
+            "i" | "b" | "em" | "strong" if is_html_tag => {}
+            _ => {
+                out.push('<');
+                out.push_str(&after_lt[..=gt]);
+            }
+        }
+        rest = &after_lt[gt + 1..];
+    }
+    out.push_str(rest);
+    let decoded = out
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    let mut clean = String::with_capacity(decoded.len());
+    let mut blank = false;
+    for line in decoded.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if !clean.is_empty() {
+                blank = true;
+            }
+        } else {
+            if !clean.is_empty() {
+                clean.push_str(if blank { "\n\n" } else { "\n" });
+            }
+            clean.push_str(trimmed);
+            blank = false;
+        }
+    }
+    clean
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overview_converts_br_tags_and_entities() {
+        assert_eq!(clean_overview("First line<br>Second line<br/>Third<BR />Fourth"), "First line\nSecond line\nThird\nFourth");
+        assert_eq!(clean_overview("<p>Para one</p><p>Para two</p>"), "Para one\n\nPara two");
+        assert_eq!(clean_overview("Rock &amp; Roll &lt;3 &quot;Yes&quot; &#39;ok&#39;"), "Rock & Roll <3 \"Yes\" 'ok'");
+        assert_eq!(clean_overview("Plain text\r\nnext line"), "Plain text\nnext line");
+        assert_eq!(clean_overview("a < b and c > d"), "a < b and c > d");
     }
 }

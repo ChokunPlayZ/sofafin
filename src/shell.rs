@@ -618,7 +618,11 @@ impl Shell {
     }
 
     fn step_tab(&mut self, delta: isize) {
-        if self.app.signed_in() && matches!(self.screen, Screen::Home | Screen::Library) {
+        if self.app.signed_in()
+            && matches!(self.screen, Screen::Home | Screen::Library | Screen::Title | Screen::Settings)
+        {
+            self.settings_open = false;
+            self.settings_return = None;
             let count = self.tabs().len() as isize;
             let current = self.active_tab().unwrap_or(0) as isize;
             self.open_tab((current + delta).rem_euclid(count) as usize);
