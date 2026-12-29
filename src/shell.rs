@@ -24,6 +24,7 @@ pub enum Key {
     Search,
     Settings,
     Info,
+    Stats,
     PreviousTab,
     NextTab,
     Fullscreen,
@@ -614,7 +615,7 @@ impl Shell {
             Key::PreviousTab => self.step_tab(-1),
             Key::NextTab => self.step_tab(1),
             Key::Keyboard if self.field().is_some() => self.effects.push(Effect::OpenKeyboard),
-            Key::Keyboard | Key::Info | Key::Fullscreen => {}
+            Key::Keyboard | Key::Info | Key::Stats | Key::Fullscreen => {}
         }
     }
 
@@ -1593,6 +1594,14 @@ impl Shell {
                 let mut items: Vec<MenuItem> =
                     QUALITIES.iter().map(|&value| option(format::quality(value), value == current)).collect();
                 items.push(action("Media info"));
+                items.push(MenuItem {
+                    label: "Stats for nerds".into(),
+                    kind: MenuKind::Toggle,
+                    value: if self.player.stats { "On" } else { "Off" }.into(),
+                    checked: self.player.stats,
+                    enabled: true,
+                    ..MenuItem::default()
+                });
                 items
             }
             Dialog::Audio | Dialog::Subtitles => {
@@ -1716,6 +1725,10 @@ impl Shell {
             Dialog::Options if index < self.option_rows().len() => return self.adjust_option(index, 1, true),
             Dialog::Options if index == self.option_rows().len() => return self.open_dialog(Dialog::Info),
             Dialog::Quality if index == QUALITIES.len() => return self.open_dialog(Dialog::Info),
+            Dialog::Quality if index == QUALITIES.len() + 1 => {
+                self.player.stats = !self.player.stats;
+                return;
+            }
             Dialog::Stop { .. } if index == 1 => {
                 self.popups.pop();
                 return self.app.stop_playback();

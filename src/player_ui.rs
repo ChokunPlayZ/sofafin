@@ -42,6 +42,8 @@ pub struct PlayerUi {
     pub controls: bool,
     /// Title and summary shown after being paused for a while.
     pub pause_screen: bool,
+    /// Live playback telemetry ("Stats for nerds").
+    pub stats: bool,
     /// Position being previewed, before it is confirmed.
     pub preview: Option<f64>,
     /// Horizontal stick position, -1 to 1, with the dead zone removed.
@@ -257,6 +259,10 @@ impl Shell {
                 return self.app.player.toggle_pause();
             }
             Key::Info => return self.open_dialog(Dialog::Info),
+            Key::Stats => {
+                self.player.stats = !self.player.stats;
+                return;
+            }
             _ => {}
         }
         let credits = self.credits_screen();

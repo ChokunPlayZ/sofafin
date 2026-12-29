@@ -973,6 +973,46 @@ fn steam_prompt_respects_dont_show_again_and_triggers_install() {
 }
 
 #[test]
+fn stats_for_nerds_toggles_via_key_and_quality_menu() {
+    let mut stage = playing(json!([]), 120.0, 2400.0);
+    assert!(!stage.shell.player.stats);
+    stage.press(Key::Stats);
+    assert!(stage.shell.player.stats);
+    stage.press(Key::Stats);
+    assert!(!stage.shell.player.stats);
+
+    // Also reachable from the controller-friendly Quality menu.
+    stage.shell.open_dialog(Dialog::Quality);
+    let idx = stage.shell.menu_items().iter().position(|item| item.label == "Stats for nerds").unwrap();
+    stage.shell.popups.last_mut().unwrap().index = idx;
+    stage.press(Key::Accept);
+    assert!(stage.shell.player.stats);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::Quality));
+
+    // Live mpv telemetry populates player stats.
+    for event in [
+        Event::VideoCodec("hevc".into()),
+        Event::VideoWidth(1920),
+        Event::VideoHeight(1080),
+        Event::HwdecCurrent("vaapi".into()),
+        Event::ContainerFps(23.976),
+        Event::EstimatedFps(23.98),
+        Event::VideoBitrate(8_500_000.0),
+        Event::DroppedVo(2),
+        Event::DroppedDecoder(1),
+        Event::AvSync(0.0012),
+        Event::CacheState { complete: false, fw_bytes: 16 * 1024 * 1024 },
+    ] {
+        stage.mpv.push(event);
+    }
+    stage.run(0.05);
+    let stats = stage.shell.app.player.stats();
+    assert_eq!((stats.video_codec.as_str(), stats.video_width, stats.video_height), ("hevc", 1920, 1080));
+    assert_eq!((stats.hwdec_current.as_str(), stats.dropped_vo, stats.dropped_decoder), ("vaapi", 2, 1));
+    assert_eq!(stats.cache_bytes, 16 * 1024 * 1024);
+}
+
+#[test]
 fn steam_prompt_is_skipped_when_dismissed_or_already_installed() {
     for (dismissed, installed) in [(true, false), (false, true)] {
         let mut stage = Stage::with_settings(

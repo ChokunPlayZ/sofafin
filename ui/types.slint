@@ -71,6 +71,8 @@ export struct Lead {
 
 export struct Span { start: float, end: float, label: string, label-x: length }
 
+export struct StatRow { label: string, value: string }
+
 export struct Playback {
     title: string,
     detail: string,
@@ -190,6 +192,8 @@ export global State {
     in property <[Action]> controls;
     in property <[float]> marks;
     in property <[Span]> spans;
+    in property <bool> stats-open;
+    in property <[StatRow]> stats;
     in property <Preview> preview;
     in property <PromptView> prompt;
     // mpv's picture, while it does not fill the window.

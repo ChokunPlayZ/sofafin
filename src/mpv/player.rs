@@ -32,6 +32,26 @@ pub struct MpvTrack {
     pub stream_index: Option<i64>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerStats {
+    pub video_codec: String,
+    pub video_width: i64,
+    pub video_height: i64,
+    pub pixel_format: String,
+    pub hwdec_current: String,
+    pub container_fps: f64,
+    pub estimated_fps: f64,
+    pub video_bitrate: f64,
+    pub audio_codec: String,
+    pub audio_channels: i64,
+    pub audio_sample_rate: i64,
+    pub audio_bitrate: f64,
+    pub dropped_vo: i64,
+    pub dropped_decoder: i64,
+    pub avsync: f64,
+    pub cache_bytes: i64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     FileLoaded,
@@ -57,12 +77,31 @@ pub enum Event {
     Duration(f64),
     /// Width of the picture divided by its height.
     Aspect(f64),
+    VideoWidth(i64),
+    VideoHeight(i64),
+    PixelFormat(String),
+    VideoCodec(String),
+    HwdecCurrent(String),
+    ContainerFps(f64),
+    EstimatedFps(f64),
+    VideoBitrate(f64),
+    AudioCodec(String),
+    AudioChannels(i64),
+    AudioSampleRate(i64),
+    AudioBitrate(f64),
+    DroppedVo(i64),
+    DroppedDecoder(i64),
+    AvSync(f64),
     Pause(bool),
     PausedForCache(bool),
     /// Timestamp up to which data is buffered.
     BufferedUntil(Option<f64>),
     /// Whether the demuxer has read the whole file into its cache.
     CacheComplete(bool),
+    CacheState {
+        complete: bool,
+        fw_bytes: i64,
+    },
     BufferPercent(i64),
     CacheSpeed(Option<i64>),
     EofReached(bool),
@@ -132,6 +171,7 @@ pub struct Player {
     pending_audio: Option<i64>,
     pending_subtitle: Option<i64>,
     track_generation: u64,
+    stats: PlayerStats,
 }
 
 impl Player {
@@ -173,6 +213,7 @@ impl Player {
             pending_audio: None,
             pending_subtitle: None,
             track_generation: 1,
+            stats: PlayerStats::default(),
         }
     }
 
@@ -217,6 +258,9 @@ impl Player {
     pub fn subtitle_track(&self) -> &str {
         &self.subtitle
     }
+    pub fn stats(&self) -> &PlayerStats {
+        &self.stats
+    }
 
     fn command(&mut self, args: &[&str]) -> bool {
         self.mpv.command(args, 0)
@@ -253,6 +297,7 @@ impl Player {
         self.has_frame = false;
         self.fully_buffered = false;
         self.pending_seek = None;
+        self.stats = PlayerStats::default();
     }
 
     pub fn load(&mut self, url: Url, start: f64, offset: f64, duration: f64, hardware: bool) {
@@ -504,8 +549,35 @@ impl Player {
             // A transcode started partway reports only its remaining length.
             Event::Duration(value) if self.active && self.offset == 0.0 => self.duration = value,
             Event::Aspect(value) if value.is_finite() && value > 0.0 => self.aspect = value,
+            Event::VideoWidth(value) if self.active && value >= 0 => self.stats.video_width = value,
+            Event::VideoHeight(value) if self.active && value >= 0 => self.stats.video_height = value,
+            Event::PixelFormat(value) if self.active => self.stats.pixel_format = value,
+            Event::VideoCodec(value) if self.active => self.stats.video_codec = value,
+            Event::HwdecCurrent(value) if self.active => self.stats.hwdec_current = value,
+            Event::ContainerFps(value) if self.active && value.is_finite() && value >= 0.0 => {
+                self.stats.container_fps = value;
+            }
+            Event::EstimatedFps(value) if self.active && value.is_finite() && value >= 0.0 => {
+                self.stats.estimated_fps = value;
+            }
+            Event::VideoBitrate(value) if self.active && value.is_finite() && value >= 0.0 => {
+                self.stats.video_bitrate = value;
+            }
+            Event::AudioCodec(value) if self.active => self.stats.audio_codec = value,
+            Event::AudioChannels(value) if self.active && value >= 0 => self.stats.audio_channels = value,
+            Event::AudioSampleRate(value) if self.active && value >= 0 => self.stats.audio_sample_rate = value,
+            Event::AudioBitrate(value) if self.active && value.is_finite() && value >= 0.0 => {
+                self.stats.audio_bitrate = value;
+            }
+            Event::DroppedVo(value) if self.active && value >= 0 => self.stats.dropped_vo = value,
+            Event::DroppedDecoder(value) if self.active && value >= 0 => self.stats.dropped_decoder = value,
+            Event::AvSync(value) if self.active && value.is_finite() => self.stats.avsync = value,
             Event::BufferedUntil(value) => self.buffered = value.filter(|_| self.active).unwrap_or(0.0),
             Event::CacheComplete(value) => self.fully_buffered = self.active && value,
+            Event::CacheState { complete, fw_bytes } => {
+                self.fully_buffered = self.active && complete;
+                self.stats.cache_bytes = if self.active { fw_bytes.max(0) } else { 0 };
+            }
             Event::BufferPercent(value) if self.active => self.buffer_percent = value.clamp(0, 100),
             Event::CacheSpeed(value) => self.network_speed = value.filter(|&speed| self.active && speed >= 0),
             Event::Pause(value) => self.paused = self.active && value,

@@ -203,6 +203,21 @@ const OBSERVED: &[(&str, c_int)] = &[
     ("cache-buffering-state", FORMAT_INT64),
     ("cache-speed", FORMAT_INT64),
     ("video-params/aspect", FORMAT_DOUBLE),
+    ("video-params/w", FORMAT_INT64),
+    ("video-params/h", FORMAT_INT64),
+    ("video-params/pixelformat", FORMAT_STRING),
+    ("video-codec", FORMAT_STRING),
+    ("hwdec-current", FORMAT_STRING),
+    ("container-fps", FORMAT_DOUBLE),
+    ("estimated-vf-fps", FORMAT_DOUBLE),
+    ("video-bitrate", FORMAT_DOUBLE),
+    ("audio-codec-name", FORMAT_STRING),
+    ("audio-params/channel-count", FORMAT_INT64),
+    ("audio-params/samplerate", FORMAT_INT64),
+    ("audio-bitrate", FORMAT_DOUBLE),
+    ("frame-drop-count", FORMAT_INT64),
+    ("decoder-frame-drop-count", FORMAT_INT64),
+    ("avsync", FORMAT_DOUBLE),
     ("track-list", FORMAT_NODE),
     ("aid", FORMAT_NONE),
     ("sid", FORMAT_NONE),
@@ -367,6 +382,13 @@ unsafe fn property(property: &RawProperty) -> Event {
         let double = has(FORMAT_DOUBLE).then(|| *property.data.cast::<f64>());
         let int = has(FORMAT_INT64).then(|| *property.data.cast::<i64>());
         let flag = has(FORMAT_FLAG).then(|| *property.data.cast::<c_int>() != 0);
+        let text_value = || -> Option<String> {
+            if !has(FORMAT_STRING) {
+                return None;
+            }
+            let ptr = *property.data.cast::<*const c_char>();
+            (!ptr.is_null()).then(|| CStr::from_ptr(ptr).to_string_lossy().into_owned())
+        };
         match CStr::from_ptr(property.name).to_bytes() {
             b"time-pos" => double.map_or(Event::Other, Event::Position),
             b"duration" => double.map_or(Event::Other, Event::Duration),
@@ -377,12 +399,35 @@ unsafe fn property(property: &RawProperty) -> Event {
             b"cache-buffering-state" => int.map_or(Event::Other, Event::BufferPercent),
             b"cache-speed" => Event::CacheSpeed(int),
             b"video-params/aspect" => double.map_or(Event::Other, Event::Aspect),
+            b"video-params/w" => int.map_or(Event::Other, Event::VideoWidth),
+            b"video-params/h" => int.map_or(Event::Other, Event::VideoHeight),
+            b"video-params/pixelformat" => Event::PixelFormat(text_value().unwrap_or_default()),
+            b"video-codec" => Event::VideoCodec(text_value().unwrap_or_default()),
+            b"hwdec-current" => Event::HwdecCurrent(text_value().unwrap_or_default()),
+            b"container-fps" => double.map_or(Event::Other, Event::ContainerFps),
+            b"estimated-vf-fps" => double.map_or(Event::Other, Event::EstimatedFps),
+            b"video-bitrate" => double.map_or(Event::Other, Event::VideoBitrate),
+            b"audio-codec-name" => Event::AudioCodec(text_value().unwrap_or_default()),
+            b"audio-params/channel-count" => int.map_or(Event::Other, Event::AudioChannels),
+            b"audio-params/samplerate" => int.map_or(Event::Other, Event::AudioSampleRate),
+            b"audio-bitrate" => double.map_or(Event::Other, Event::AudioBitrate),
+            b"frame-drop-count" => int.map_or(Event::Other, Event::DroppedVo),
+            b"decoder-frame-drop-count" => int.map_or(Event::Other, Event::DroppedDecoder),
+            b"avsync" => double.map_or(Event::Other, Event::AvSync),
             b"aid" | b"sid" => Event::TrackSelected,
             b"demuxer-cache-state" => {
-                let complete = |(key, value): (&str, &RawNode)| {
-                    key == "eof" && value.format == FORMAT_FLAG && value.value.flag != 0
-                };
-                Event::CacheComplete(node(property).is_some_and(|state| entries(state).into_iter().any(complete)))
+                let mut complete = false;
+                let mut fw_bytes = 0i64;
+                if let Some(state) = node(property) {
+                    for (key, value) in entries(state) {
+                        match (key, value.format) {
+                            ("eof", FORMAT_FLAG) => complete = value.value.flag != 0,
+                            ("fw-bytes", FORMAT_INT64) => fw_bytes = value.value.int64.max(0),
+                            _ => {}
+                        }
+                    }
+                }
+                Event::CacheState { complete, fw_bytes }
             }
             b"track-list" => match node(property) {
                 Some(list) => Event::Tracks { generation: None, tracks: tracks(list) },

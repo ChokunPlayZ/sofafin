@@ -30,6 +30,7 @@ pub fn keyboard(text: &str, editing: bool) -> Option<Key> {
         ' ' => Key::Extra,
         'f' | 'F' | '/' => Key::Search,
         'i' | 'I' => Key::Info,
+        'n' | 'N' => Key::Stats,
         _ => return None,
     };
     Some(key)

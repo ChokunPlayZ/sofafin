@@ -443,6 +443,47 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
+    if State.stats-open && !State.playback.credits: Rectangle {
+        x: Theme.margin;
+        y: State.playback.controls ? 110px : 34px;
+        animate y { duration: Theme.quick; easing: Theme.ease; }
+        width: min(460px, root.width - 2 * Theme.margin);
+        height: stats-layout.preferred-height + 24px;
+        border-radius: 10px;
+        background: #0c0d0fd9;
+        border-width: 1px;
+        border-color: #ffffff26;
+        stats-layout := VerticalLayout {
+            x: 16px;
+            y: 12px;
+            width: parent.width - 32px;
+            spacing: 4px;
+            Label {
+                text: "Stats for nerds";
+                font-size: 15px;
+                font-weight: 700;
+                height: 22px;
+            }
+            for stat in State.stats: HorizontalLayout {
+                spacing: 12px;
+                height: 20px;
+                Label {
+                    width: 128px;
+                    text: stat.label;
+                    color: Theme.secondary;
+                    font-size: 14px;
+                    font-weight: 500;
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: stat.value;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+            }
+        }
+    }
+
     if State.prompt.kind == PromptKind.skip: Appear {
         width: skip.preferred-width;
         height: 52px;

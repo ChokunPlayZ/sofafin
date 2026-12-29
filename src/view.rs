@@ -8,7 +8,7 @@ use crate::player_ui::{Control, Prompt};
 use crate::shell::{self, Action as Act, Dialog, LETTERS, MARGIN, Screen, Shell, TitleRow};
 use crate::ui::{
     Action, Card, Glyph, Hint, Layer, Lead, MainWindow, MenuItem, Page, Playback, Preview, PromptKind, PromptView, Row,
-    Shape, Span, State, Zone,
+    Shape, Span, StatRow, State, Zone,
 };
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -92,6 +92,7 @@ pub struct View {
     controls: List<Action>,
     marks: List<f32>,
     spans: List<Span>,
+    stats: List<StatRow>,
     place: Option<Place>,
     lead_title: String,
     backdrop: Backdrop,
@@ -124,6 +125,7 @@ impl View {
             controls: List::new(),
             marks: List::new(),
             spans: List::new(),
+            stats: List::new(),
             place: None,
             lead_title: String::new(),
             backdrop: Backdrop::default(),
@@ -145,6 +147,7 @@ impl View {
         state.set_controls(view.controls.model.clone());
         state.set_marks(view.marks.model.clone());
         state.set_spans(view.spans.model.clone());
+        state.set_stats(view.stats.model.clone());
         view.filters.set(FILTERS.map(SharedString::from).to_vec());
         view
     }
@@ -781,6 +784,8 @@ impl View {
         self.marks.set(shell.chapter_marks());
         let bar_width = (self.size.0 - 2.0 * MARGIN).max(1.0);
         self.spans.set(layout_spans(app.segments(), duration, bar_width, |kind| kind.label().into()));
+        state.set_stats_open(ui.stats);
+        self.stats.set(if ui.stats { player_stats(shell) } else { Vec::new() });
 
         let mut preview = Preview::default();
         if let Some(at) = ui.preview {
@@ -836,6 +841,99 @@ impl View {
 /// screens seen from a distance, times the user's preference.
 fn interface_scale(width: f32, height: f32, system: f32, preference: f32) -> f32 {
     system.max((width / 1280.0).min(height / 720.0)).max(0.25) * preference
+}
+
+/// Builds the rows for the live "Stats for nerds" HUD overlay.
+fn player_stats(shell: &Shell) -> Vec<StatRow> {
+    let app = &shell.app;
+    let player = &app.player;
+    let stats = player.stats();
+    let row = |label: &str, value: String| StatRow { label: label.into(), value: value.into() };
+    let method = match app.play_method() {
+        Some(crate::playback::Method::DirectPlay) => "Direct play",
+        Some(crate::playback::Method::Transcode) => "Transcoding",
+        None => "—",
+    };
+    let source_summary = app.current_source().media_info.lines().next().unwrap_or("").to_string();
+    let playback = if source_summary.is_empty() { method.into() } else { format!("{method} · {source_summary}") };
+
+    let mut video_parts = Vec::new();
+    if !stats.video_codec.is_empty() {
+        video_parts.push(stats.video_codec.clone());
+    }
+    if stats.video_width > 0 && stats.video_height > 0 {
+        video_parts.push(format!("{}×{}", stats.video_width, stats.video_height));
+    }
+    if !stats.pixel_format.is_empty() {
+        video_parts.push(stats.pixel_format.clone());
+    }
+    let video = if video_parts.is_empty() { "—".into() } else { video_parts.join(" · ") };
+
+    let decoder = if stats.hwdec_current.is_empty() || stats.hwdec_current == "no" {
+        "Software".into()
+    } else {
+        format!("Hardware ({})", stats.hwdec_current)
+    };
+
+    let fps = match (stats.estimated_fps > 0.0, stats.container_fps > 0.0) {
+        (true, true) => format!("{:.2} / {:.2} fps", stats.estimated_fps, stats.container_fps),
+        (true, false) => format!("{:.2} fps", stats.estimated_fps),
+        (false, true) => format!("{:.2} fps", stats.container_fps),
+        (false, false) => "—".into(),
+    };
+
+    let bitrate = |bps: f64| -> String {
+        if bps >= 1_000_000.0 {
+            format!("{:.1} Mbps", bps / 1_000_000.0)
+        } else if bps >= 1_000.0 {
+            format!("{} kbps", (bps / 1_000.0).round() as i64)
+        } else {
+            String::new()
+        }
+    };
+
+    let mut audio_parts = vec![player.audio_track().to_string()];
+    if !stats.audio_codec.is_empty() {
+        audio_parts.push(stats.audio_codec.clone());
+    }
+    if stats.audio_channels > 0 {
+        audio_parts.push(format!("{} ch", stats.audio_channels));
+    }
+    if stats.audio_sample_rate > 0 {
+        audio_parts.push(format!("{:.1} kHz", stats.audio_sample_rate as f64 / 1000.0));
+    }
+    let audio_rate = bitrate(stats.audio_bitrate);
+    if !audio_rate.is_empty() {
+        audio_parts.push(audio_rate);
+    }
+
+    let ahead = (player.buffered_position() - player.position()).max(0.0);
+    let mut cache_parts = vec![format!("{ahead:.1} s")];
+    if stats.cache_bytes > 0 {
+        cache_parts.push(format!("{:.1} MiB", stats.cache_bytes as f64 / (1024.0 * 1024.0)));
+    }
+    if player.fully_buffered() {
+        cache_parts.push("Cached".into());
+    } else if let Some(speed) = player.network_speed() {
+        cache_parts.push(format::transfer_rate(speed));
+    }
+
+    let mut rows = vec![
+        row("Playback", playback),
+        row("Video", video),
+        row("Decoder", decoder),
+        row("Frame rate", fps),
+    ];
+    let video_rate = bitrate(stats.video_bitrate);
+    if !video_rate.is_empty() {
+        rows.push(row("Video bitrate", video_rate));
+    }
+    rows.push(row("Dropped frames", format!("VO: {} · Decoder: {}", stats.dropped_vo, stats.dropped_decoder)));
+    rows.push(row("A/V sync", format!("{:+.1} ms", stats.avsync * 1000.0)));
+    rows.push(row("Audio", audio_parts.join(" · ")));
+    rows.push(row("Subtitles", player.subtitle_track().into()));
+    rows.push(row("Buffer", cache_parts.join(" · ")));
+    rows
 }
 
 /// Places segment labels above the seek bar so neighboring labels do not overlap.
