@@ -11,6 +11,22 @@ with all features working; physical Steam Deck (SteamOS) validation is still pen
 No Flatpak, AppImage, or bundled binary is provided.
 See [known limitations](docs/README.md#support-and-limitations) before installing.
 
+## Screenshots
+
+![Home screen](assets/screenshots/home.png)
+
+| Library | Movie details |
+| --- | --- |
+| ![Movies library](assets/screenshots/library.png) | ![Movie details page](assets/screenshots/movie.png) |
+
+| Series details | Playback and Stats for Nerds |
+| --- | --- |
+| ![Series details page](assets/screenshots/series.png) | ![Player with trickplay preview and Stats for Nerds](assets/screenshots/player.png) |
+
+| Settings | First-run controls guide |
+| --- | --- |
+| ![Settings](assets/screenshots/settings.png) | ![Onboarding controls guide](assets/screenshots/onboarding.png) |
+
 ## Features
 
 - First-run onboarding, multi-language interface (English, Thai, Japanese, Chinese,
