@@ -100,6 +100,8 @@ pub struct View {
     drawn: Rc<Cell<bool>>,
     watched: bool,
     credits: bool,
+    /// Last ready trickplay tile for the current item, kept visible while another sheet loads.
+    last_preview: Option<(String, i32, i32, i32, i32, i32)>,
 }
 
 impl View {
@@ -132,6 +134,7 @@ impl View {
             drawn: Rc::new(Cell::new(true)),
             watched: false,
             credits: false,
+            last_preview: None,
         };
         let state = view.window.global::<State>();
         state.on_picture(move |id| images.borrow().picture(id));
@@ -734,7 +737,7 @@ impl View {
 
     // Player
 
-    fn sync_player(&self, shell: &Shell) {
+    fn sync_player(&mut self, shell: &Shell) {
         let state = self.window.global::<State>();
         let (app, player, ui) = (&shell.app, &shell.app.player, &shell.player);
         let item = app.current_item();
@@ -797,13 +800,35 @@ impl View {
                 ..preview
             };
             if let Some(frame) = app.trickplay_frame(at) {
-                let art = Artwork { url: frame.url, blur_hash: String::new() };
-                preview.sheet = self.images.borrow_mut().get(&art, Size::ORIGINAL);
-                preview.column = frame.column as i32;
-                preview.row = frame.row as i32;
-                preview.tile_width = frame.width as i32;
-                preview.tile_height = frame.height as i32;
+                let sheet = self.images.borrow_mut().get_preview(&frame.url);
+                if sheet != 0 {
+                    preview.sheet = sheet;
+                    preview.column = frame.column as i32;
+                    preview.row = frame.row as i32;
+                    preview.tile_width = frame.width as i32;
+                    preview.tile_height = frame.height as i32;
+                    self.last_preview = Some((
+                        item.id.clone(),
+                        preview.sheet,
+                        preview.column,
+                        preview.row,
+                        preview.tile_width,
+                        preview.tile_height,
+                    ));
+                } else if let Some((id, last_sheet, col, row, tw, th)) = &self.last_preview
+                    && id == &item.id
+                    && self.images.borrow_mut().keep(*last_sheet)
+                {
+                    preview.sheet = *last_sheet;
+                    preview.column = *col;
+                    preview.row = *row;
+                    preview.tile_width = *tw;
+                    preview.tile_height = *th;
+                }
             }
+        } else {
+            self.last_preview = None;
+            self.images.borrow_mut().clear_preview();
         }
         state.set_preview(preview);
 

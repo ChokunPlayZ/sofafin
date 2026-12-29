@@ -22,6 +22,7 @@ const WORKERS: usize = 4;
 const QUEUE: usize = 64;
 const CACHE_BYTES: usize = 96 * 1024 * 1024;
 const RETRY_AFTER: f64 = 30.0;
+const PREVIEW_RETRY_AFTER: f64 = 1.5;
 
 /// The size of a picture in physical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -47,14 +48,28 @@ enum State {
     Ready { id: i32, bytes: usize, used: u64 },
 }
 
+enum Outcome {
+    Ready(RgbaImage),
+    Failed,
+    Skipped,
+}
+
+#[derive(Default)]
+struct QueueState {
+    pending: Vec<Key>,
+    shutdown: bool,
+    /// Latest trickplay preview URL wanted; older queued previews are skipped.
+    latest_preview: Option<String>,
+}
+
 #[derive(Default)]
 struct Queue {
-    jobs: Mutex<(Vec<Key>, bool)>,
+    jobs: Mutex<QueueState>,
     ready: Condvar,
 }
 
 impl Queue {
-    fn lock(&self) -> MutexGuard<'_, (Vec<Key>, bool)> {
+    fn lock(&self) -> MutexGuard<'_, QueueState> {
         self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -63,7 +78,7 @@ pub struct Images {
     entries: HashMap<Key, State>,
     pictures: HashMap<i32, Image>,
     queue: Arc<Queue>,
-    finished: Receiver<(Key, Option<RgbaImage>)>,
+    finished: Receiver<(Key, Outcome)>,
     next_id: i32,
     total: usize,
     /// Counts redraws. Pictures used by the latest one are never evicted.
@@ -110,14 +125,19 @@ impl Images {
     pub fn poll(&mut self, now: f64) -> bool {
         self.now = now;
         let mut changed = false;
-        while let Ok((key, picture)) = self.finished.try_recv() {
-            match picture {
-                Some(picture) => {
+        while let Ok((key, outcome)) = self.finished.try_recv() {
+            match outcome {
+                Outcome::Ready(picture) => {
                     self.insert(key, &picture);
                     changed = true;
                 }
-                None => {
+                Outcome::Failed => {
                     self.entries.insert(key, State::Failed { at: now });
+                }
+                Outcome::Skipped => {
+                    if matches!(self.entries.get(&key), Some(State::Loading)) {
+                        self.entries.remove(&key);
+                    }
                 }
             }
         }
@@ -127,6 +147,77 @@ impl Images {
     /// Call before looking up everything one redraw needs.
     pub fn begin(&mut self) {
         self.frame += 1;
+    }
+
+    /// Marks an already-loaded picture as still visible on this frame so it is not evicted.
+    pub fn keep(&mut self, id: i32) -> bool {
+        if id == 0 || !self.pictures.contains_key(&id) {
+            return false;
+        }
+        for state in self.entries.values_mut() {
+            if let State::Ready { id: entry_id, used, .. } = state
+                && *entry_id == id
+            {
+                *used = self.frame;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Clears the active preview target when scrubbing ends.
+    pub fn clear_preview(&mut self) {
+        self.queue.lock().latest_preview = None;
+    }
+
+    /// Looks up a trickplay preview sheet, dropping stale unstarted preview sheets so fast scrubbing stays responsive.
+    pub fn get_preview(&mut self, url: &str) -> i32 {
+        if url.is_empty() {
+            return 0;
+        }
+        let key = (url.to_string(), Size::ORIGINAL);
+        {
+            let mut queue = self.queue.lock();
+            queue.latest_preview = Some(url.to_string());
+            // Drop stale unstarted trickplay sheets from the queue.
+            let mut i = 0;
+            while i < queue.pending.len() {
+                if queue.pending[i].1 == Size::ORIGINAL && queue.pending[i] != key {
+                    let dropped = queue.pending.remove(i);
+                    if matches!(self.entries.get(&dropped), Some(State::Loading)) {
+                        self.entries.remove(&dropped);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        match self.entries.get_mut(&key) {
+            Some(State::Ready { id, used, .. }) => {
+                *used = self.frame;
+                return *id;
+            }
+            Some(State::Loading) => {
+                let mut queue = self.queue.lock();
+                if let Some(pos) = queue.pending.iter().position(|item| item == &key) {
+                    let item = queue.pending.remove(pos);
+                    queue.pending.push(item);
+                    self.queue.ready.notify_one();
+                }
+                return 0;
+            }
+            Some(State::Failed { at }) if self.now < *at + PREVIEW_RETRY_AFTER => return 0,
+            _ => {}
+        }
+        self.entries.insert(key.clone(), State::Loading);
+        let mut queue = self.queue.lock();
+        queue.pending.push(key);
+        if queue.pending.len() > QUEUE {
+            let dropped = queue.pending.remove(0);
+            self.entries.remove(&dropped);
+        }
+        self.queue.ready.notify_one();
+        0
     }
 
     /// The number of the best picture available now, or 0. Starts loading the real one.
@@ -148,16 +239,23 @@ impl Images {
                 *used = self.frame;
                 return *id;
             }
-            Some(State::Loading) => return 0,
+            Some(State::Loading) => {
+                let mut queue = self.queue.lock();
+                if let Some(pos) = queue.pending.iter().position(|item| item == &key) {
+                    let item = queue.pending.remove(pos);
+                    queue.pending.push(item);
+                }
+                return 0;
+            }
             Some(State::Failed { at }) if self.now < *at + RETRY_AFTER => return 0,
             _ => {}
         }
         self.entries.insert(key.clone(), State::Loading);
         let mut queue = self.queue.lock();
-        queue.0.push(key);
-        if queue.0.len() > QUEUE {
+        queue.pending.push(key);
+        if queue.pending.len() > QUEUE {
             // It is requested again if it is still wanted at the next redraw.
-            let dropped = queue.0.remove(0);
+            let dropped = queue.pending.remove(0);
             self.entries.remove(&dropped);
         }
         self.queue.ready.notify_one();
@@ -244,28 +342,48 @@ impl Default for Images {
 impl Drop for Images {
     fn drop(&mut self) {
         let mut queue = self.queue.lock();
-        queue.0.clear();
-        queue.1 = true;
+        queue.pending.clear();
+        queue.shutdown = true;
         self.queue.ready.notify_all();
     }
 }
 
-fn work(queue: &Queue, fetch: &Fetch, finished: &Sender<(Key, Option<RgbaImage>)>) {
+fn work(queue: &Queue, fetch: &Fetch, finished: &Sender<(Key, Outcome)>) {
     loop {
         let mut state = queue.lock();
         let key = loop {
-            if state.1 {
+            if state.shutdown {
                 return;
             }
             // Newest first: that is what is on screen.
-            match state.0.pop() {
+            match state.pending.pop() {
                 Some(key) => break key,
                 None => state = queue.ready.wait(state).unwrap_or_else(PoisonError::into_inner),
             }
         };
+        let is_stale = |state: &QueueState| {
+            key.1 == Size::ORIGINAL && state.latest_preview.as_deref().is_some_and(|wanted| wanted != key.0)
+        };
+        if is_stale(&state) {
+            drop(state);
+            if finished.send((key, Outcome::Skipped)).is_err() {
+                return;
+            }
+            continue;
+        }
         drop(state);
-        let picture = fetch(&key.0).and_then(|bytes| render(&bytes, key.1));
-        if finished.send((key, picture)).is_err() {
+        let bytes = fetch(&key.0);
+        if is_stale(&queue.lock()) {
+            if finished.send((key, Outcome::Skipped)).is_err() {
+                return;
+            }
+            continue;
+        }
+        let outcome = match bytes.and_then(|bytes| render(&bytes, key.1)) {
+            Some(picture) => Outcome::Ready(picture),
+            None => Outcome::Failed,
+        };
+        if finished.send((key, outcome)).is_err() {
             return;
         }
     }
@@ -401,5 +519,37 @@ mod tests {
         }
         assert_eq!(images.picture(shown).size().width, 1024);
         assert_eq!(images.pictures.len(), 24);
+    }
+
+    #[test]
+    fn fast_scrub_replaces_stale_previews_and_retries_quickly() {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let log = requests.clone();
+        let mut images = Images::with(Arc::new(move |url| {
+            log.lock().unwrap().push(url.to_string());
+            (url == "sheet9").then(|| png(16, 16, |_, _| [10, 20, 30, 255]))
+        }));
+        images.begin();
+        for n in 0..10 {
+            images.get_preview(&format!("sheet{n}"));
+        }
+        settle(&mut images, 0.0);
+        // The latest sheet loaded, and stale skipped sheets are not stuck failed.
+        let latest = images.get_preview("sheet9");
+        assert_ne!(latest, 0);
+        assert!(images.keep(latest));
+
+        // A failed preview sheet retries quickly (after PREVIEW_RETRY_AFTER, not 30s).
+        images.poll(0.0);
+        images.get_preview("bad-sheet");
+        settle(&mut images, 0.0);
+        let count_at_1 = requests.lock().unwrap().iter().filter(|u| *u == "bad-sheet").count();
+        images.poll(1.0);
+        images.get_preview("bad-sheet");
+        assert_eq!(requests.lock().unwrap().iter().filter(|u| *u == "bad-sheet").count(), count_at_1);
+        images.poll(2.0);
+        images.get_preview("bad-sheet");
+        settle(&mut images, 2.0);
+        assert_eq!(requests.lock().unwrap().iter().filter(|u| *u == "bad-sheet").count(), count_at_1 + 1);
     }
 }
