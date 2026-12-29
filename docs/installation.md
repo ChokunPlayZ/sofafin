@@ -90,10 +90,16 @@ SteamOS provides.
 
 On a system where Sofafin and its runtime dependencies are available:
 
-1. In Steam Desktop Mode, add the `sofafin` executable as a non-Steam game.
-2. Set launch options to `--fullscreen` and choose a normal **Gamepad** Steam Input template.
-3. Launch it in Gaming Mode. Select a text field and press A to request Steam's keyboard.
-4. If the window does not appear, try X11 with `env -u WAYLAND_DISPLAY %command% --fullscreen`
+1. Sign in to your Jellyfin server once. When Steam is detected and Sofafin is not
+   already listed in `shortcuts.vdf`, Sofafin prompts to add itself to Steam (with a
+   **Don't show again** option). Accepting adds the non-Steam shortcut with
+   `--fullscreen`, generates custom grid and hero backgrounds from your Jellyfin
+   media posters with a dimmed Sofafin logo overlay, and installs the application
+   icon. You can also run **Add to Steam** / **Update Steam shortcut** from Settings.
+2. Restart Steam if it was running, choose a normal **Gamepad** Steam Input template,
+   and launch Sofafin in Gaming Mode. Select a text field and press A to request
+   Steam's keyboard.
+3. If the window does not appear, try X11 with `env -u WAYLAND_DISPLAY %command% --fullscreen`
    in Steam launch options.
 
 The Rust version has not been validated in Gaming Mode yet. Use the
@@ -108,7 +114,15 @@ gamescope -w 1280 -h 800 -W 1280 -H 800 -f -- ./target/release/sofafin --fullscr
 
 ## Upgrade and migration
 
-Read the [changelog](../CHANGELOG.md), rebuild from the new source, run the tests,
+When **Automatic updates** is enabled in Settings (the default), Sofafin checks
+GitHub Releases on startup and prompts when a newer build for your platform is
+published. Choosing **Install update** downloads the release archive, verifies its
+SHA-256 checksum, replaces the executable atomically, and prompts to restart. You
+can also trigger a check manually from Settings (**Check for updates**). If Sofafin
+is installed in a read-only system directory such as `/usr/bin`, update it through
+your package manager or reinstall into a user-writable prefix.
+
+For manual upgrades, read the [changelog](../CHANGELOG.md), rebuild from the new source, run the tests,
 and install into the same prefix. Settings are separate from the binary and
 survive reinstalls. Back up the [settings file](configuration.md#settings-file)
 privately if needed; it can contain a reusable access token.

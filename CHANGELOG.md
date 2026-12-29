@@ -17,6 +17,13 @@ published from this repository yet. The first preview targets version **0.1.0**.
 - Next-episode countdown/autoplay and speculative prebuffering after full current cache.
 - Linux hardware decode fallback avoiding Vulkan probing; playback idle inhibition.
 - UI scale and fullscreen preferences, Steam keyboard requests, and stop confirmation.
+- Automatic GitHub Releases updater with SHA-256 checksum verification, atomic binary
+  replacement, startup checks, and manual update controls in Settings.
+- GitHub Actions release pipeline (`.github/workflows/release.yml`) and
+  `cargo xtask package-release` bundler for Linux (`x86_64`, `aarch64`) and Windows.
+- Automatic Steam detection prompt (with **Don't show again** and a Settings action)
+  that adds Sofafin to `shortcuts.vdf` along with its icon and custom Steam grid/hero
+  backgrounds composed from the user's Jellyfin media grid with a dimmed logo overlay.
 - GNU GPL v3-or-later license, user/developer documentation, contribution/security
   policies, issue/PR templates, CI, and source-release/checksum tooling.
 

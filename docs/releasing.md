@@ -101,23 +101,45 @@ documentation, policies, `Cargo.lock`, and `LICENSE`, with no build or test-acco
 artifacts. The archive does not contain the Rust dependencies, which Cargo downloads;
 use `cargo vendor` for an offline build. A checksum detects file changes; it is not an author signature.
 
+## Automated release pipeline
+
+`.github/workflows/release.yml` runs automatically on pushed `v*` tags (and can be
+triggered manually via `workflow_dispatch`):
+
+1. **Verify and package source**: validates docs, desktop entry, formatting, clippy,
+   and the full test suite, then builds the source archive with
+   `cargo xtask package-source`.
+2. **Build platform bundles**: runs `cargo xtask package-release` for
+   `linux-x86_64` (Debian 12 `rust:1-bookworm` for broad glibc compatibility),
+   `linux-aarch64`, and `windows-x86_64`, verifying each `.tar.gz` against its
+   `.sha256` sidecar.
+3. **Publish GitHub Release**: combines all checksums into `SHA256SUMS.txt`,
+   verifies every archive, extracts matching notes from `CHANGELOG.md`, and creates
+   the GitHub Release with `gh release create`.
+
+To build a release bundle locally:
+
+```sh
+cargo xtask package-release --output-dir dist
+```
+
 ## Publish
 
 After review and authorization to publish:
 
 1. Make the reviewed repository available at the canonical public URL and verify
    contribution, issue, and private security-reporting routes.
-2. Push the reviewed commit and intended tag to that repository. Never retag a
-   release users may already have downloaded.
-3. Create a release from the exact tag, mark previews as prereleases, and attach
-   the verified source tarball and checksum sidecar.
-4. Include the changelog, build/install link, tested platforms and server versions,
-   remaining limits, and whether any hardware gates remain open.
-5. Download the public artifacts, verify checksums, and check the release page's
-   links as a reader without repository write access.
+2. Push the reviewed commit and intended `vMAJOR.MINOR.PATCH` tag to that repository.
+   Never retag a release users may already have downloaded.
+3. Let the **Release** workflow verify, build, checksum, and publish the GitHub
+   Release (or run it via `workflow_dispatch` with `publish: true`).
+4. Review the published release notes, tested platforms and server versions, and
+   remaining limits; mark previews as prereleases when appropriate.
+5. Download the public artifacts, verify `SHA256SUMS.txt`, and check the release
+   page's links as a reader without repository write access.
 
-The CI workflow only uploads development artifacts; it does not publish or have
-repository write permissions. No automatic hosted-release workflow is enabled.
+The CI workflow (`ci.yml`) only uploads development artifacts; publishing is handled
+exclusively by `release.yml`.
 
 ## Downstream packaging
 

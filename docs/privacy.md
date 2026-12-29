@@ -1,8 +1,9 @@
 # Privacy and local data
 
-Sofafin connects to the Jellyfin server you configure. There is no project-hosted
-analytics, advertising, crash-upload service, account service, or automatic updater
-in the application. Checking for/installing updates is manual.
+Sofafin connects to the Jellyfin server you configure and, when **Automatic updates**
+is enabled, checks GitHub Releases for newer Sofafin versions. There is no
+project-hosted analytics, advertising, crash-upload service, or account service
+in the application. Automatic update checks can be turned off in Settings.
 
 ## Stored data
 
@@ -41,6 +42,17 @@ with a trusted certificate for remote access.
 Media and artwork URLs can contain tokens in query parameters. Treat the entire
 URL as a credential. Opening Steam's keyboard delegates a `steam://open/keyboard`
 URL to the desktop URL handler; Sofafin does not put the field's text in that URL.
+
+When **Automatic updates** is enabled (or when you choose **Check for updates** in
+Settings), Sofafin sends an unauthenticated HTTPS request to GitHub's Releases API
+(`api.github.com/repos/ChokunPlayZ/sofafin/releases/latest`) with only its
+`Sofafin/<version>` user agent. Installing an update downloads the matching release
+archive and SHA-256 checksum from GitHub, verifies the checksum before replacing the
+executable, and never sends Jellyfin tokens or server addresses to GitHub.
+
+When you accept the Steam prompt or run **Add to Steam**, Sofafin downloads posters
+from your configured Jellyfin server in memory to compose local PNG artwork in
+Steam's `userdata/<id>/config/grid/` folder and updates `shortcuts.vdf` locally.
 
 ## Sign out and erase data
 

@@ -14,6 +14,9 @@ Left/Right changes a value, and A steps through the choices.
 | Hardware decoding | On | Linux tries VA-API/NVDEC, then software; Off uses software |
 | Theme songs | On | Play server-provided themes on title pages |
 | Theme volume | 70% | 0–100% in 5% steps; applies immediately |
+| Automatic updates | On | Check GitHub Releases on startup and prompt when a newer build is available |
+| Check for updates | Action | Check GitHub Releases immediately, or install/restart a pending update |
+| Add to Steam | Action | Shown when Steam is detected; adds or updates the non-Steam shortcut, media grid background, and icon |
 
 At 100%, the interface is laid out for 1280×720 and grows with the window, so it looks
 the same on a handheld and a 4K television.
@@ -49,6 +52,9 @@ file manually; changes can otherwise be overwritten.
 | `uiScale` | Factor, 0.75–1.5, default 1.0 |
 | `bitrate` | Bits/second, default 120000000; setter accepts 1000000–1000000000 |
 | `playbackMode` | `auto`, `direct`, or `transcode`; default `auto` |
+| `autoUpdate` | Boolean, default `true` |
+| `skippedUpdateVersion` | Version string skipped by the user in the update prompt |
+| `steamPromptDismissed` | Boolean, default `false`; set when choosing **Don't show again** on the Steam prompt |
 | `deviceId` | Generated UUID used to identify this client to Jellyfin |
 | `server`, `username` | Most recently successful server URL and account name |
 | `accessToken`, `userId` | Present for a remembered session; removed on sign-out |
@@ -82,6 +88,8 @@ returns exit code 2; a wrong option or an initialization failure returns 1.
 | Variable | Used by | Purpose |
 | --- | --- | --- |
 | `XDG_CONFIG_HOME` | Application | Override the local configuration root |
+| `SOFAFIN_UPDATE_URL` | Application | Override the GitHub Releases API endpoint used by the auto-updater |
+| `SOFAFIN_STEAM_DIR` | Application | Override the Steam installation directory detected for shortcut setup |
 | `WAYLAND_DISPLAY`, `DISPLAY` | Window system | Wayland is preferred; unset `WAYLAND_DISPLAY` to use X11 |
 | `SDL_GAMECONTROLLERCONFIG` | SDL2 | Additional SDL controller mappings, if needed |
 | `SOFAFIN_SERVER` | Live-server check | Full Jellyfin base URL |
