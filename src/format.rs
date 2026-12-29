@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn automatic_choice_names_what_it_means() {
-        let track = |index, label: &str| Track { index, label: label.into() };
+        let track = |index, label: &str| Track { index, label: label.into(), ..Track::default() };
         let source = Source {
             audio: vec![track(1, "English"), track(2, "Thai")],
             subtitles: vec![track(3, "English")],

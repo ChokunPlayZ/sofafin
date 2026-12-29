@@ -232,9 +232,228 @@ pub fn tracks(source: &Value, kind: &str) -> Vec<Track> {
             if label.is_empty() {
                 label = format!("{kind} {index}");
             }
-            Some(Track { index, label })
+            Some(Track {
+                index,
+                label,
+                language: text(stream, "Language").to_string(),
+                title: text(stream, "Title").to_string(),
+                codec: text(stream, "Codec").to_string(),
+                default: flag(stream, "IsDefault"),
+                forced: flag(stream, "IsForced"),
+                hearing_impaired: flag(stream, "IsHearingImpaired"),
+                external: flag(stream, "IsExternal"),
+            })
         })
         .collect()
+}
+
+/// Identifying traits of a chosen audio or subtitle track, used to match across episodes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrackSignature {
+    pub language: String,
+    pub title: String,
+    pub label: String,
+    pub codec: String,
+    pub forced: bool,
+    pub hearing_impaired: bool,
+    pub external: bool,
+    pub ordinal: usize,
+}
+
+/// A remembered non-default track choice for a series.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrackPreference {
+    Off,
+    Match(TrackSignature),
+}
+
+impl TrackSignature {
+    pub fn from_tracks(tracks: &[Track], index: i64) -> Option<TrackSignature> {
+        let pos = tracks.iter().position(|track| track.index == index)?;
+        let track = &tracks[pos];
+        let language = normalize_language(&track.language);
+        let ordinal = tracks[..pos].iter().filter(|other| normalize_language(&other.language) == language).count();
+        Some(TrackSignature {
+            language,
+            title: normalize_text(&track.title),
+            label: normalize_text(&track.label),
+            codec: track.codec.trim().to_ascii_lowercase(),
+            forced: track.forced,
+            hearing_impaired: track.hearing_impaired,
+            external: track.external,
+            ordinal,
+        })
+    }
+}
+
+impl TrackPreference {
+    pub fn to_json(&self) -> Value {
+        match self {
+            TrackPreference::Off => json!({ "off": true }),
+            TrackPreference::Match(sig) => json!({
+                "language": sig.language,
+                "title": sig.title,
+                "label": sig.label,
+                "codec": sig.codec,
+                "forced": sig.forced,
+                "hearingImpaired": sig.hearing_impaired,
+                "external": sig.external,
+                "ordinal": sig.ordinal,
+            }),
+        }
+    }
+
+    pub fn from_json(value: &Value) -> Option<TrackPreference> {
+        let obj = value.as_object()?;
+        if obj.get("off").and_then(Value::as_bool).unwrap_or(false) {
+            return Some(TrackPreference::Off);
+        }
+        let sig = TrackSignature {
+            language: normalize_language(text(value, "language")),
+            title: normalize_text(text(value, "title")),
+            label: normalize_text(text(value, "label")),
+            codec: text(value, "codec").trim().to_ascii_lowercase(),
+            forced: flag(value, "forced"),
+            hearing_impaired: flag(value, "hearingImpaired"),
+            external: flag(value, "external"),
+            ordinal: integer(value, "ordinal").and_then(|n| usize::try_from(n).ok()).unwrap_or(0),
+        };
+        if sig.language.is_empty() && sig.title.is_empty() && sig.label.is_empty() {
+            return None;
+        }
+        Some(TrackPreference::Match(sig))
+    }
+}
+
+/// Normalizes ISO 639-1 / 639-2 language codes to a common 3-letter code.
+pub fn normalize_language(raw: &str) -> String {
+    let base = raw.trim().to_ascii_lowercase();
+    let code = base.split(['-', '_']).next().unwrap_or("");
+    match code {
+        "" | "und" | "unknown" => String::new(),
+        "en" | "eng" => "eng".into(),
+        "th" | "tha" => "tha".into(),
+        "ja" | "jp" | "jpn" => "jpn".into(),
+        "zh" | "chi" | "zho" | "cmn" => "zho".into(),
+        "ko" | "kor" => "kor".into(),
+        "es" | "spa" => "spa".into(),
+        "fr" | "fre" | "fra" => "fra".into(),
+        "de" | "ger" | "deu" => "deu".into(),
+        "pt" | "por" => "por".into(),
+        "it" | "ita" => "ita".into(),
+        "ru" | "rus" => "rus".into(),
+        "nl" | "dut" | "nld" => "nld".into(),
+        "pl" | "pol" => "pol".into(),
+        "cs" | "cze" | "ces" => "ces".into(),
+        "sv" | "swe" => "swe".into(),
+        "no" | "nor" | "nob" | "nno" => "nor".into(),
+        "da" | "dan" => "dan".into(),
+        "fi" | "fin" => "fin".into(),
+        "vi" | "vie" => "vie".into(),
+        "id" | "ind" => "ind".into(),
+        "ms" | "may" | "msa" => "msa".into(),
+        "ar" | "ara" => "ara".into(),
+        "tr" | "tur" => "tur".into(),
+        "uk" | "ukr" => "ukr".into(),
+        "he" | "heb" => "heb".into(),
+        "hi" | "hin" => "hin".into(),
+        other => other.into(),
+    }
+}
+
+fn normalize_text(raw: &str) -> String {
+    raw.chars()
+        .map(|c| if c.is_alphanumeric() { c.to_lowercase().next().unwrap_or(c) } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn token_overlap(a: &str, b: &str) -> i32 {
+    if a.is_empty() || b.is_empty() {
+        return 0;
+    }
+    let a_tokens: Vec<&str> = a.split_whitespace().collect();
+    let b_tokens: Vec<&str> = b.split_whitespace().collect();
+    if a_tokens.is_empty() || b_tokens.is_empty() {
+        return 0;
+    }
+    let shared = a_tokens.iter().filter(|token| b_tokens.contains(token)).count();
+    let total = a_tokens.len().max(b_tokens.len());
+    (shared as i32 * 300) / total as i32
+}
+
+/// Finds the best matching stream index in `tracks` for a remembered preference.
+pub fn match_track(tracks: &[Track], preference: &TrackPreference, subtitles: bool) -> Option<i64> {
+    match preference {
+        TrackPreference::Off => subtitles.then_some(OFF),
+        TrackPreference::Match(sig) => {
+            let mut best: Option<(i32, i64)> = None;
+            let mut seen_by_lang: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+            for track in tracks {
+                let cand_lang = normalize_language(&track.language);
+                let ordinal = *seen_by_lang.entry(cand_lang.clone()).or_insert(0);
+                *seen_by_lang.get_mut(&cand_lang).unwrap() += 1;
+
+                if !sig.language.is_empty() && !cand_lang.is_empty() && sig.language != cand_lang {
+                    continue;
+                }
+                let mut score = 0i32;
+                let lang_matched = !sig.language.is_empty() && sig.language == cand_lang;
+                if lang_matched {
+                    score += 1000;
+                }
+                let cand_title = normalize_text(&track.title);
+                let cand_label = normalize_text(&track.label);
+                let mut text_score = 0i32;
+                if !sig.title.is_empty() && !cand_title.is_empty() {
+                    if sig.title == cand_title {
+                        text_score = text_score.max(500);
+                    } else {
+                        text_score = text_score.max(token_overlap(&sig.title, &cand_title));
+                    }
+                }
+                if !sig.label.is_empty() && !cand_label.is_empty() {
+                    if sig.label == cand_label {
+                        text_score = text_score.max(400);
+                    } else {
+                        text_score = text_score.max(token_overlap(&sig.label, &cand_label));
+                    }
+                }
+                score += text_score;
+
+                // Require language match when signature specifies a language, or a strong text match.
+                let qualified = if !sig.language.is_empty() {
+                    lang_matched || (cand_lang.is_empty() && text_score >= 400)
+                } else {
+                    text_score >= 300
+                };
+                if !qualified {
+                    continue;
+                }
+                if track.forced == sig.forced {
+                    score += 150;
+                }
+                if track.hearing_impaired == sig.hearing_impaired {
+                    score += 80;
+                }
+                if track.external == sig.external {
+                    score += 40;
+                }
+                if !sig.codec.is_empty() && track.codec.eq_ignore_ascii_case(&sig.codec) {
+                    score += 30;
+                }
+                if ordinal == sig.ordinal {
+                    score += 20;
+                }
+                if best.is_none_or(|(best_score, _)| score > best_score) {
+                    best = Some((score, track.index));
+                }
+            }
+            best.map(|(_, index)| index)
+        }
+    }
 }
 
 pub fn media_info(source: &Value) -> String {
@@ -551,9 +770,45 @@ mod tests {
             {"Type": "Video", "Index": 0, "Codec": "hevc", "Width": 1920, "Height": 1080},
             {"Type": "Audio", "Index": 2, "DisplayTitle": "English · AAC stereo"},
             {"Type": "Subtitle", "Index": 5, "Language": "tha", "Codec": "srt"}]});
-        assert_eq!(tracks(&source, "Audio"), [Track { index: 2, label: "English · AAC stereo".into() }]);
-        assert_eq!(tracks(&source, "Subtitle"), [Track { index: 5, label: "tha · srt".into() }]);
+        assert_eq!(tracks(&source, "Audio"), [Track { index: 2, label: "English · AAC stereo".into(), ..Track::default() }]);
+        assert_eq!(
+            tracks(&source, "Subtitle"),
+            [Track { index: 5, label: "tha · srt".into(), language: "tha".into(), codec: "srt".into(), ..Track::default() }]
+        );
         let info = "MKV · 8.0 Mbps\nVideo: HEVC · 1920×1080\nAudio: English · AAC stereo\nSubtitle: SRT · tha";
         assert_eq!(media_info(&source), info);
+    }
+
+    #[test]
+    fn smart_track_matching_picks_the_closest_stream() {
+        let ep1 = vec![
+            Track { index: 3, label: "English - Signs & Songs".into(), language: "eng".into(), title: "Signs & Songs".into(), codec: "ass".into(), forced: true, ..Track::default() },
+            Track { index: 4, label: "English - Full".into(), language: "eng".into(), title: "Full Subtitles".into(), codec: "ass".into(), ..Track::default() },
+            Track { index: 5, label: "Thai".into(), language: "tha".into(), title: "Thai".into(), codec: "srt".into(), external: true, ..Track::default() },
+        ];
+        // Episode 2 has different indices and reordered tracks.
+        let ep2 = vec![
+            Track { index: 10, label: "Japanese".into(), language: "jpn".into(), codec: "srt".into(), ..Track::default() },
+            Track { index: 11, label: "Thai (External)".into(), language: "th".into(), title: "Thai".into(), codec: "srt".into(), external: true, ..Track::default() },
+            Track { index: 12, label: "English (Full)".into(), language: "en".into(), title: "Full Subtitles".into(), codec: "ass".into(), ..Track::default() },
+            Track { index: 13, label: "English (Signs)".into(), language: "en".into(), title: "Signs & Songs".into(), codec: "ass".into(), forced: true, ..Track::default() },
+        ];
+
+        let thai_pref = TrackPreference::Match(TrackSignature::from_tracks(&ep1, 5).unwrap());
+        assert_eq!(match_track(&ep2, &thai_pref, true), Some(11));
+
+        let full_en_pref = TrackPreference::Match(TrackSignature::from_tracks(&ep1, 4).unwrap());
+        assert_eq!(match_track(&ep2, &full_en_pref, true), Some(12));
+
+        let signs_pref = TrackPreference::Match(TrackSignature::from_tracks(&ep1, 3).unwrap());
+        assert_eq!(match_track(&ep2, &signs_pref, true), Some(13));
+
+        // Disabling subtitles matches OFF for subtitles, never for audio.
+        assert_eq!(match_track(&ep2, &TrackPreference::Off, true), Some(OFF));
+        assert_eq!(match_track(&ep2, &TrackPreference::Off, false), None);
+
+        // Unmatched language returns None instead of guessing a different language.
+        let french = TrackPreference::Match(TrackSignature { language: "fra".into(), ..TrackSignature::default() });
+        assert_eq!(match_track(&ep2, &french, true), None);
     }
 }

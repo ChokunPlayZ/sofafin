@@ -181,6 +181,7 @@ pub enum Setting {
     Mode,
     Limit,
     Hardware,
+    SmartTracks,
     Themes,
     Volume,
     AutoUpdate,
@@ -1284,7 +1285,8 @@ impl Shell {
 
     pub fn settings(&self) -> Vec<Setting> {
         use Setting::*;
-        let mut settings = vec![Scale, Fullscreen, Mode, Limit, Hardware, Themes, Volume, AutoUpdate, CheckUpdates];
+        let mut settings =
+            vec![Scale, Fullscreen, Mode, Limit, Hardware, SmartTracks, Themes, Volume, AutoUpdate, CheckUpdates];
         if self.steam_available {
             settings.push(Steam);
         }
@@ -1346,6 +1348,11 @@ impl Shell {
             Setting::Hardware => {
                 toggle("Hardware decoding", "Turn off if video looks broken or stutters", s.hardware_decoding())
             }
+            Setting::SmartTracks => toggle(
+                "Smart track switching",
+                "Match your non-default audio and subtitle choices on the next episode",
+                s.smart_tracks(),
+            ),
             Setting::Themes => toggle("Theme songs", "Play on series and film pages", s.theme_songs()),
             Setting::Volume => MenuItem {
                 label: "Theme volume".into(),
@@ -1437,6 +1444,10 @@ impl Shell {
             Setting::Hardware => {
                 let on = !settings.hardware_decoding();
                 settings.set_hardware_decoding(on);
+            }
+            Setting::SmartTracks => {
+                let on = !settings.smart_tracks();
+                settings.set_smart_tracks(on);
             }
             Setting::Themes => {
                 let on = !settings.theme_songs();

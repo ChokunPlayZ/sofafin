@@ -4,7 +4,10 @@ use crate::http::Transport;
 use crate::jellyfin::{Client, Reply};
 use crate::model::{self, Item, PlayOptions, Source};
 use crate::mpv::{Player, PlayerEvent};
-use crate::playback::{self, AUTOMATIC, Method, OFF, Plan, Segment, Session, TICKS, encode, flag, integer, list, text};
+use crate::playback::{
+    self, AUTOMATIC, Method, OFF, Plan, Segment, Session, TICKS, TrackPreference, TrackSignature, encode, flag,
+    integer, list, text,
+};
 use crate::settings::Settings;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -162,6 +165,7 @@ pub struct Controller {
     next_plan: Plan,
     prebuffer_generation: u64,
     prebuffer_attempted: bool,
+    smart_renegotiated: bool,
 }
 
 impl Controller {
@@ -210,6 +214,7 @@ impl Controller {
             next_plan: Plan::default(),
             prebuffer_generation: 0,
             prebuffer_attempted: false,
+            smart_renegotiated: false,
         };
         let volume = controller.settings.theme_song_volume();
         controller.theme_player.set_volume(volume);
@@ -1013,6 +1018,7 @@ impl Controller {
             self.player.select_subtitle(OFF);
         }
         self.reported_start = true;
+        self.remember_series_tracks();
         self.report("Playing");
         self.progress_due = Some(self.now + PROGRESS_INTERVAL);
 
@@ -1035,9 +1041,15 @@ impl Controller {
         }
     }
 
-    pub fn play(&mut self, item: &Item, resume: bool, options: PlayOptions) {
+    pub fn play(&mut self, item: &Item, resume: bool, mut options: PlayOptions) {
         if !self.signed_in() || self.negotiating || item.folder || item.id.is_empty() {
             return;
+        }
+        self.smart_renegotiated = false;
+        if let Some(source) =
+            item.sources.iter().find(|s| !options.source_id.is_empty() && s.id == options.source_id).or(item.sources.first())
+        {
+            self.resolve_smart_tracks(item, source, &mut options);
         }
         self.options = options;
         self.segments.clear();
@@ -1103,12 +1115,72 @@ impl Controller {
             let error = self.plan.error.clone();
             return self.notify(&error);
         };
+        let source = Source::new(&self.plan.source);
+        let item = self.current.clone();
+        let mut resolved = self.options.clone();
+        let matched = self.resolve_smart_tracks(&item, &source, &mut resolved);
+        self.options = resolved;
         self.options.source_id = self.plan.media_source_id.clone();
+        if matched && self.plan.method == Some(Method::Transcode) && !self.smart_renegotiated {
+            self.smart_renegotiated = true;
+            return self.begin_play(item, start_ticks, self.resume_paused);
+        }
         // A transcode already starts at the requested position.
         let start = if self.plan.method == Some(Method::DirectPlay) { start_ticks as f64 / TICKS } else { 0.0 };
         self.player.load(url, start, self.plan.offset, self.current.runtime, self.settings.hardware_decoding());
         self.emit(Signal::Changed);
         self.prebuffer_next();
+    }
+
+    /// Saves a non-default audio/subtitle choice for the current series, or clears it when back to default.
+    fn remember_series_tracks(&mut self) {
+        if !self.current.is_episode() || self.current.series_id.is_empty() || !self.plan.valid() {
+            return;
+        }
+        let source = Source::new(&self.plan.source);
+        let audio = if self.options.audio == AUTOMATIC || self.options.audio == source.default_audio {
+            None
+        } else if self.options.audio >= 0 {
+            TrackSignature::from_tracks(&source.audio, self.options.audio).map(TrackPreference::Match)
+        } else {
+            None
+        };
+        let subtitle = if self.options.subtitle == AUTOMATIC || self.options.subtitle == source.default_subtitle {
+            None
+        } else if self.options.subtitle == OFF {
+            Some(TrackPreference::Off)
+        } else if self.options.subtitle >= 0 {
+            TrackSignature::from_tracks(&source.subtitles, self.options.subtitle).map(TrackPreference::Match)
+        } else {
+            None
+        };
+        self.settings.set_series_tracks(&self.current.series_id, audio, subtitle);
+    }
+
+    /// Matches remembered non-default series tracks onto `options` when they are still automatic.
+    fn resolve_smart_tracks(&self, item: &Item, source: &Source, options: &mut PlayOptions) -> bool {
+        if !self.settings.smart_tracks() || !item.is_episode() || item.series_id.is_empty() {
+            return false;
+        }
+        let (audio_pref, sub_pref) = self.settings.series_tracks(&item.series_id);
+        let mut changed = false;
+        if options.audio == AUTOMATIC
+            && let Some(pref) = audio_pref
+            && let Some(index) = playback::match_track(&source.audio, &pref, false)
+            && index != source.default_audio
+        {
+            options.audio = index;
+            changed = true;
+        }
+        if options.subtitle == AUTOMATIC
+            && let Some(pref) = sub_pref
+            && let Some(index) = playback::match_track(&source.subtitles, &pref, true)
+            && index != source.default_subtitle
+        {
+            options.subtitle = index;
+            changed = true;
+        }
+        changed
     }
 
     fn restart_here(&mut self) {
@@ -1125,6 +1197,7 @@ impl Controller {
     pub fn set_audio(&mut self, index: i64) {
         if self.valid_track("Audio", index) {
             self.options.audio = index;
+            self.remember_series_tracks();
             self.restart_here();
         }
     }
@@ -1132,6 +1205,7 @@ impl Controller {
     pub fn set_subtitle(&mut self, index: i64) {
         if index == OFF && self.player.active() && !self.negotiating || self.valid_track("Subtitle", index) {
             self.options.subtitle = index;
+            self.remember_series_tracks();
             self.restart_here();
         }
     }
@@ -1334,12 +1408,21 @@ impl Controller {
         if !self.player.active() && self.plan.session_id.is_empty() {
             return;
         }
-        // Source IDs and stream indices belong to the previous file. Carry only its quality choice.
+        // Remember current episode's tracks before moving on.
+        self.remember_series_tracks();
+        // Source IDs and stream indices belong to the previous file. Carry quality, and match remembered tracks.
         let mut options = PlayOptions { quality: self.options.quality, ..PlayOptions::default() };
         // Taking the plan keeps the reset below from stopping the encoding that becomes active.
         let plan = std::mem::take(&mut self.next_plan);
         self.finish_session();
         let Some(url) = plan.url.clone() else { return self.play(&next, false, options) };
+        let source = Source::new(&plan.source);
+        let matched = self.resolve_smart_tracks(&next, &source, &mut options);
+        if matched && plan.method == Some(Method::Transcode) {
+            self.stop_encoding(&plan);
+            return self.play(&next, false, options);
+        }
+        self.smart_renegotiated = false;
         self.play_generation += 1;
         options.source_id = plan.media_source_id.clone();
         self.options = options;

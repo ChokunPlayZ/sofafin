@@ -454,6 +454,7 @@ fn progress_is_reported_and_remembered() {
 fn next_episode_starts_automatically_or_on_request() {
     for automatic in [true, false] {
         let mut stage = Stage::home();
+        stage.shell.app.settings.set_smart_tracks(false);
         let options = PlayOptions { audio: 2, subtitle: OFF, ..transcode() };
         stage.shell.app.play(&stub("s1e3", "Episode"), false, options);
         stage.run(0.1);
@@ -468,7 +469,7 @@ fn next_episode_starts_automatically_or_on_request() {
         let app = &stage.shell.app;
         assert_eq!((app.current_item().id.as_str(), app.player.position()), ("s1e4", 0.0));
         assert!(app.player.active() && !app.playback_pending());
-        // Quality carries over; stream numbers belong to the old file.
+        // With smart tracks off, quality carries over while stream numbers reset.
         let options = app.options();
         assert_eq!((options.quality, options.audio, options.subtitle), (8_000_000, AUTOMATIC, AUTOMATIC));
         assert_eq!(options.source_id, "source-s1e4");
@@ -479,6 +480,70 @@ fn next_episode_starts_automatically_or_on_request() {
         assert_eq!(request["StartTimeTicks"], 0);
         assert!(request.get("AudioStreamIndex").is_none() && request.get("MediaSourceId").is_none());
     }
+}
+
+#[test]
+fn smart_track_switching_matches_non_default_tracks_in_next_episode() {
+    let mut stage = Stage::home_with(|request| {
+        if request.path().ends_with("/s1e3/PlaybackInfo") {
+            return FakeNetwork::json(json!({
+                "PlaySessionId": "session-s1e3",
+                "MediaSources": [{
+                    "Id": "source-s1e3", "Name": "1080p", "SupportsDirectPlay": true,
+                    "Container": "mkv", "DefaultAudioStreamIndex": 1, "DefaultSubtitleStreamIndex": 3,
+                    "MediaStreams": [
+                        { "Type": "Video", "Index": 0, "Codec": "hevc", "Width": 1920, "Height": 1080 },
+                        { "Type": "Audio", "Index": 1, "DisplayTitle": "English 5.1", "Language": "eng" },
+                        { "Type": "Audio", "Index": 2, "DisplayTitle": "Japanese Stereo", "Language": "jpn" },
+                        { "Type": "Subtitle", "Index": 3, "DisplayTitle": "English", "Language": "eng", "Title": "English" },
+                        { "Type": "Subtitle", "Index": 4, "DisplayTitle": "Thai ASS", "Language": "tha", "Title": "Thai Full", "Codec": "ass" },
+                    ],
+                }],
+            }));
+        }
+        if request.path().ends_with("/s1e4/PlaybackInfo") {
+            // Different stream indices in the next episode.
+            return FakeNetwork::json(json!({
+                "PlaySessionId": "session-s1e4",
+                "MediaSources": [{
+                    "Id": "source-s1e4", "Name": "1080p", "SupportsDirectPlay": true,
+                    "Container": "mkv", "DefaultAudioStreamIndex": 1, "DefaultSubtitleStreamIndex": 5,
+                    "MediaStreams": [
+                        { "Type": "Video", "Index": 0, "Codec": "hevc", "Width": 1920, "Height": 1080 },
+                        { "Type": "Audio", "Index": 1, "DisplayTitle": "English 5.1", "Language": "eng" },
+                        { "Type": "Audio", "Index": 6, "DisplayTitle": "Japanese Stereo", "Language": "jpn" },
+                        { "Type": "Subtitle", "Index": 5, "DisplayTitle": "English", "Language": "eng", "Title": "English" },
+                        { "Type": "Subtitle", "Index": 8, "DisplayTitle": "Thai ASS", "Language": "th", "Title": "Thai Full", "Codec": "ass" },
+                    ],
+                }],
+            }));
+        }
+        FakeNetwork::json(respond(request))
+    });
+
+    // Play ep 3 with non-default Japanese audio (index 2) and Thai subtitle (index 4).
+    let options = PlayOptions { audio: 2, subtitle: 4, ..PlayOptions::default() };
+    stage.shell.app.play(&stub("s1e3", "Episode"), false, options);
+    stage.run(0.1);
+    stage.loaded();
+
+    // Advance to ep 4: smart switching matches Japanese audio -> 6 and Thai subtitle -> 8.
+    stage.shell.app.play_next();
+    stage.run(0.1);
+    stage.loaded();
+    let opts = stage.shell.app.options();
+    assert_eq!(stage.shell.app.current_item().id, "s1e4");
+    assert_eq!((opts.audio, opts.subtitle), (6, 8));
+
+    // Turning subtitles off (when ep 4's default is English index 5) carries OFF to manual play of ep 4 too.
+    stage.shell.app.set_subtitle(OFF);
+    stage.run(0.1);
+    stage.loaded();
+    stage.shell.app.stop_playback();
+    stage.shell.app.play(&stub("s1e4", "Episode"), false, PlayOptions::default());
+    stage.run(0.1);
+    let opts = stage.shell.app.options();
+    assert_eq!((opts.audio, opts.subtitle), (6, OFF));
 }
 
 #[test]

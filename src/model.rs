@@ -8,6 +8,13 @@ use url::Url;
 pub struct Track {
     pub index: i64,
     pub label: String,
+    pub language: String,
+    pub title: String,
+    pub codec: String,
+    pub default: bool,
+    pub forced: bool,
+    pub hearing_impaired: bool,
+    pub external: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

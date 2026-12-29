@@ -3,6 +3,8 @@
 //! The file keeps the location and value encoding used by earlier Qt builds
 //! (`QSettings` INI format), so existing installations keep their session.
 
+use crate::playback::TrackPreference;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
@@ -109,6 +111,9 @@ impl Settings {
     pub fn hardware_decoding(&self) -> bool {
         self.flag("hardwareDecoding")
     }
+    pub fn smart_tracks(&self) -> bool {
+        self.flag("smartTracks")
+    }
     pub fn theme_songs(&self) -> bool {
         self.flag("themeSongs")
     }
@@ -142,6 +147,9 @@ impl Settings {
     pub fn set_hardware_decoding(&mut self, on: bool) {
         self.put("hardwareDecoding", &on.to_string());
     }
+    pub fn set_smart_tracks(&mut self, on: bool) {
+        self.put("smartTracks", &on.to_string());
+    }
     pub fn set_theme_songs(&mut self, on: bool) {
         self.put("themeSongs", &on.to_string());
     }
@@ -169,6 +177,59 @@ impl Settings {
     }
     pub fn set_steam_prompt_dismissed(&mut self, dismissed: bool) {
         self.put("steamPromptDismissed", &dismissed.to_string());
+    }
+
+    /// Remembered non-default audio and subtitle track preferences for a series.
+    pub fn series_tracks(&self, series_id: &str) -> (Option<TrackPreference>, Option<TrackPreference>) {
+        if series_id.is_empty() {
+            return (None, None);
+        }
+        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(self.get("seriesTracks")) else {
+            return (None, None);
+        };
+        let Some(entry) = map.get(series_id) else {
+            return (None, None);
+        };
+        (TrackPreference::from_json(&entry["audio"]), TrackPreference::from_json(&entry["subtitle"]))
+    }
+
+    /// Saves or clears remembered non-default track preferences for a series.
+    pub fn set_series_tracks(
+        &mut self,
+        series_id: &str,
+        audio: Option<TrackPreference>,
+        subtitle: Option<TrackPreference>,
+    ) {
+        const MAX_SERIES: usize = 50;
+        if series_id.is_empty() {
+            return;
+        }
+        let mut map = match serde_json::from_str::<Value>(self.get("seriesTracks")) {
+            Ok(Value::Object(map)) => map,
+            _ => serde_json::Map::new(),
+        };
+        if audio.is_none() && subtitle.is_none() {
+            if map.remove(series_id).is_none() {
+                return;
+            }
+        } else {
+            let mut entry = serde_json::Map::new();
+            if let Some(audio) = audio {
+                entry.insert("audio".into(), audio.to_json());
+            }
+            if let Some(subtitle) = subtitle {
+                entry.insert("subtitle".into(), subtitle.to_json());
+            }
+            map.remove(series_id);
+            map.insert(series_id.to_string(), Value::Object(entry));
+            while map.len() > MAX_SERIES {
+                if let Some(oldest) = map.keys().next().cloned() {
+                    map.remove(&oldest);
+                }
+            }
+        }
+        let encoded = if map.is_empty() { String::new() } else { json!(map).to_string() };
+        self.put("seriesTracks", &encoded);
     }
 }
 
