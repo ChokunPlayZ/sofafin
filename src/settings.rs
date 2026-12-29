@@ -3,6 +3,7 @@
 //! The file keeps the location and value encoding used by earlier Qt builds
 //! (`QSettings` INI format), so existing installations keep their session.
 
+use crate::i18n::LANGUAGE_CODES;
 use crate::playback::TrackPreference;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -124,6 +125,10 @@ impl Settings {
         let scale: f64 = self.get("uiScale").parse().unwrap_or(1.0);
         if scale.is_finite() { scale.clamp(0.75, 1.5) } else { 1.0 }
     }
+    pub fn language(&self) -> &str {
+        let code = self.get("language");
+        if LANGUAGE_CODES.contains(&code) { code } else { "auto" }
+    }
     pub fn bitrate(&self) -> i64 {
         self.get("bitrate").parse().unwrap_or(120_000_000).clamp(MIN_BITRATE, MAX_BITRATE)
     }
@@ -159,6 +164,11 @@ impl Settings {
     pub fn set_ui_scale(&mut self, scale: f64) {
         if scale.is_finite() {
             self.put("uiScale", &scale.clamp(0.75, 1.5).to_string());
+        }
+    }
+    pub fn set_language(&mut self, code: &str) {
+        if LANGUAGE_CODES.contains(&code) {
+            self.put("language", code);
         }
     }
     pub fn set_bitrate(&mut self, bitrate: i64) {

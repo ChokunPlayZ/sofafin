@@ -2,13 +2,14 @@
 
 use crate::controller::{FILTERS, Shelf};
 use crate::format;
+use crate::i18n::{Language, Strings};
 use crate::images::{Images, Size};
 use crate::model::{Artwork, Item};
 use crate::player_ui::{Control, Prompt};
 use crate::shell::{self, Action as Act, Dialog, LETTERS, MARGIN, Screen, Shell, TitleRow};
 use crate::ui::{
     Action, Card, Glyph, Hint, Layer, Lead, MainWindow, MenuItem, Page, Playback, Preview, PromptKind, PromptView, Row,
-    Shape, Span, StatRow, State, Zone,
+    Shape, Span, StatRow, State, UiStrings, Zone,
 };
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -317,6 +318,9 @@ impl View {
 
     fn sync_chrome(&self, shell: &Shell, screen: Screen) {
         let state = self.window.global::<State>();
+        let tr = shell.tr();
+        state.set_tr(ui_strings(tr));
+        self.filters.set(FILTERS.map(|key| SharedString::from(tr.filter_label(key))).to_vec());
         let browsing = shell.app.signed_in() && screen != Screen::Player;
         let tabs = if browsing { shell.tabs() } else { Vec::new() };
         let selected = match shell.focus.zone {
@@ -374,6 +378,8 @@ impl View {
         selected: usize,
         load: bool,
         season: bool,
+        lang: Language,
+        tr: &'static Strings,
     ) -> Row {
         let mut strip = Strip::new(shape, self.size.0, 0.0);
         if shelf.items.is_empty() {
@@ -382,7 +388,7 @@ impl View {
             let message = if shelf.loading {
                 String::new()
             } else if shelf.error.is_empty() {
-                "No episodes.".into()
+                tr.no_episodes.into()
             } else {
                 shelf.error.clone()
             };
@@ -390,20 +396,20 @@ impl View {
         }
         strip.offset = strip.follow(selected, shelf.items.len());
         let cards = self.cards(number, shelf.items.len(), &strip, |view, index| {
-            view.item_card(&shelf.items[index], index, shape, season, load)
+            view.item_card(&shelf.items[index], index, shape, season, load, lang)
         });
         Row { shape, offset: strip.offset, selected: selected as i32, cards, ..Row::default() }
     }
 
-    fn item_card(&self, item: &Item, index: usize, shape: Shape, season: bool, load: bool) -> Card {
+    fn item_card(&self, item: &Item, index: usize, shape: Shape, season: bool, load: bool, lang: Language) -> Card {
         let (width, height) = card_size(shape);
         let art = if shape == Shape::Wide { still(item) } else { &item.poster };
         let (title, detail) = if season {
-            let left = format::remaining(item);
+            let left = format::remaining_localized(item, lang);
             (format::numbered(item), if left.is_empty() { format::duration(item.runtime) } else { left })
         } else {
             let (title, detail) = format::playing(item);
-            let left = format::remaining(item);
+            let left = format::remaining_localized(item, lang);
             (
                 title,
                 if detail.is_empty() || (shape == Shape::Wide && !item.is_episode() && !left.is_empty()) {
@@ -425,6 +431,8 @@ impl View {
     }
 
     fn sync_home(&mut self, shell: &Shell) {
+        let lang = shell.language();
+        let tr = shell.tr();
         let top = shell.shelf_top();
         let lead_height = top - 30.0;
         let current = shell.home_row();
@@ -439,8 +447,8 @@ impl View {
                 scroll = y;
             }
             let near = number + 1 >= current && number <= current + 1;
-            let mut row = self.shelf_row(number, shelf, shape, shell.home_position(&shelf.title), near, false);
-            row.heading = shelf.title.as_str().into();
+            let mut row = self.shelf_row(number, shelf, shape, shell.home_position(&shelf.title), near, false, lang, tr);
+            row.heading = tr.shelf_title(&shelf.title).into();
             row.top = y;
             y += strip_height(shape, true) + 34.0;
             rows.push(row);
@@ -478,10 +486,10 @@ impl View {
         state.set_lead_height(lead_height);
         state.set_rows_top(top);
         state.set_scroll(scroll);
-        let playable = shell.featured().map(|item| if item.progress > 0.0 { "Resume" } else { "Play" });
+        let playable = shell.featured().map(|item| if item.progress > 0.0 { tr.resume } else { tr.play });
         let action = |action: &Act| match action {
-            Act::Play => Action { glyph: Glyph::Play, label: playable.unwrap_or("Play").into() },
-            _ => Action { glyph: Glyph::Info, label: "More info".into() },
+            Act::Play => Action { glyph: Glyph::Play, label: playable.unwrap_or(tr.play).into() },
+            _ => Action { glyph: Glyph::Info, label: tr.more_info.into() },
         };
         state.set_actions_offset(0.0);
         self.actions.set(shell.featured_actions().iter().map(action).collect());
@@ -509,6 +517,8 @@ impl View {
 
     fn sync_title(&mut self, shell: &Shell) {
         let (Some(detail), Some(page)) = (shell.app.detail(), shell.titles.last()) else { return };
+        let lang = shell.language();
+        let tr = shell.tr();
         let item = &detail.item;
         let series = item.is_series();
         let lead_height = (if series { 434.0f32 } else { 470.0 }).min(self.size.1 - 90.0).max(0.0);
@@ -519,7 +529,7 @@ impl View {
         if let Some(target) = target.as_ref().filter(|target| target.progress > 0.0) {
             lead.progress = target.progress as f32;
             let code = if series { target.episode_code() } else { String::new() };
-            lead.note = format::join([code, format::remaining(target)]).into();
+            lead.note = format::join([code, format::remaining_localized(target, lang)]).into();
         }
 
         let title_rows = shell.title_rows();
@@ -534,19 +544,20 @@ impl View {
                 TitleRow::Episodes => match shell.season() {
                     Some(season) => {
                         let selected = if focused { selected } else { shell.episode_position() };
-                        self.shelf_row(number, season, Shape::Wide, selected, true, true)
+                        self.shelf_row(number, season, Shape::Wide, selected, true, true, lang, tr)
                     }
                     None => Row::default(),
                 },
                 TitleRow::Following => {
                     let next = detail.next_episode.clone().unwrap_or_default();
                     let strip = Strip::new(Shape::Wide, self.size.0, 0.0);
-                    let cards =
-                        self.cards(number, 1, &strip, |view, _| view.item_card(&next, 0, Shape::Wide, true, true));
-                    Row { shape: Shape::Wide, heading: "Next episode".into(), cards, ..Row::default() }
+                    let cards = self.cards(number, 1, &strip, |view, _| {
+                        view.item_card(&next, 0, Shape::Wide, true, true, lang)
+                    });
+                    Row { shape: Shape::Wide, heading: tr.next_episode.into(), cards, ..Row::default() }
                 }
-                TitleRow::Chapters => self.chapter_row(number, item, selected),
-                TitleRow::Cast => self.cast_row(number, item, selected),
+                TitleRow::Chapters => self.chapter_row(number, item, selected, tr),
+                TitleRow::Cast => self.cast_row(number, item, selected, tr),
             };
             row.top = y;
             let height = match kind {
@@ -565,7 +576,7 @@ impl View {
             rows.push(row);
         }
         let message = if detail.seasons_loading && detail.seasons.is_empty() {
-            "Loading episodes…"
+            tr.loading_episodes
         } else {
             detail.seasons_error.as_str()
         };
@@ -581,17 +592,17 @@ impl View {
         let resume = target.as_ref().is_some_and(|target| target.progress > 0.0);
         let action = |action: &Act| {
             let (glyph, label) = match action {
-                Act::Play => (Glyph::Play, play(if resume { "Resume" } else { "Play" })),
-                Act::Restart => (Glyph::Restart, "Restart".into()),
-                Act::Episodes => (Glyph::Play, "Play".into()),
-                Act::Browse => (Glyph::Right, "Browse".into()),
-                Act::Favorite if item.favorite => (Glyph::HeartFilled, "Favorite".into()),
-                Act::Favorite => (Glyph::Heart, "Favorite".into()),
-                Act::Watched if item.played => (Glyph::Check, "Watched".into()),
-                Act::Watched => (Glyph::None, "Mark watched".into()),
-                Act::Options => (Glyph::Options, "Options".into()),
-                Act::Series => (Glyph::Right, "Go to series".into()),
-                Act::Details => (Glyph::Info, "More info".into()),
+                Act::Play => (Glyph::Play, play(if resume { tr.resume } else { tr.play })),
+                Act::Restart => (Glyph::Restart, tr.restart.into()),
+                Act::Episodes => (Glyph::Play, tr.play.into()),
+                Act::Browse => (Glyph::Right, tr.browse.into()),
+                Act::Favorite if item.favorite => (Glyph::HeartFilled, tr.favorite.into()),
+                Act::Favorite => (Glyph::Heart, tr.favorite.into()),
+                Act::Watched if item.played => (Glyph::Check, tr.watched.into()),
+                Act::Watched => (Glyph::None, tr.mark_watched.into()),
+                Act::Options => (Glyph::Options, tr.options.into()),
+                Act::Series => (Glyph::Right, tr.go_to_series.into()),
+                Act::Details => (Glyph::Info, tr.more_info.into()),
             };
             Action { glyph, label: label.into() }
         };
@@ -630,7 +641,7 @@ impl View {
         }
     }
 
-    fn chapter_row(&mut self, number: usize, item: &Item, selected: usize) -> Row {
+    fn chapter_row(&mut self, number: usize, item: &Item, selected: usize, tr: &'static Strings) -> Row {
         let count = item.chapters.len();
         let mut strip = Strip::new(Shape::Wide, self.size.0, 0.0);
         strip.offset = strip.follow(selected, count);
@@ -638,7 +649,11 @@ impl View {
             let chapter = &item.chapters[index];
             let art = if chapter.art.url.is_empty() { still(item) } else { &chapter.art };
             let (width, height) = card_size(Shape::Wide);
-            let title = if chapter.name.is_empty() { format!("Chapter {}", index + 1) } else { chapter.name.clone() };
+            let title = if chapter.name.is_empty() {
+                format!("{} {}", tr.chapter_word, index + 1)
+            } else {
+                chapter.name.clone()
+            };
             Card {
                 index: index as i32,
                 art: view.picture(art, view.pixels(width, height, 8.0)),
@@ -647,10 +662,10 @@ impl View {
                 ..Card::default()
             }
         });
-        Row { shape: Shape::Wide, heading: "Chapters".into(), offset: strip.offset, cards, ..Row::default() }
+        Row { shape: Shape::Wide, heading: tr.chapters.into(), offset: strip.offset, cards, ..Row::default() }
     }
 
-    fn cast_row(&mut self, number: usize, item: &Item, selected: usize) -> Row {
+    fn cast_row(&mut self, number: usize, item: &Item, selected: usize, tr: &'static Strings) -> Row {
         let count = item.people.len();
         let mut strip = Strip::new(Shape::Person, self.size.0, 0.0);
         strip.offset = strip.follow(selected, count);
@@ -664,10 +679,12 @@ impl View {
                 ..Card::default()
             }
         });
-        Row { shape: Shape::Person, heading: "Cast & crew".into(), offset: strip.offset, cards, ..Row::default() }
+        Row { shape: Shape::Person, heading: tr.cast_and_crew.into(), offset: strip.offset, cards, ..Row::default() }
     }
 
     fn sync_library(&mut self, shell: &Shell) {
+        let lang = shell.language();
+        let tr = shell.tr();
         let state = self.window.global::<State>();
         let columns = shell.columns();
         let loading = shell.app.shelves().first().is_some_and(|shelf| shelf.loading);
@@ -676,7 +693,7 @@ impl View {
         let height = self.size.1 - 144.0 - HINTS;
         let (offset, visible) = grid_window(shell.grid_position(), columns, count, height);
         let cards = ring(visible, count).into_iter().map(|index| match items.get(index) {
-            Some(item) => self.item_card(item, index, Shape::Grid, false, true),
+            Some(item) => self.item_card(item, index, Shape::Grid, false, true, lang),
             None => blank_card(index),
         });
         self.grid.set(cards.collect());
@@ -689,12 +706,12 @@ impl View {
         state.set_searching(shell.search.is_some());
         state.set_query(shell.search.as_deref().unwrap_or_default().into());
         state.set_filter(FILTERS.iter().position(|&filter| filter == shell.app.filter()).unwrap_or(0) as i32);
-        state.set_sort(shell.app.sort().into());
+        state.set_sort(tr.sort_label(shell.app.sort()).into());
         let total = if shell.has_results() { shell.app.total() } else { 0 };
-        let noun = if total == 1 { "title" } else { "titles" };
+        let noun = if total == 1 { tr.title_singular } else { tr.title_plural };
         state.set_count(match total {
             0 => SharedString::new(),
-            _ if shell.focus.zone == Zone::Grid => format!("{} of {total}", shell.focus.index + 1).into(),
+            _ if shell.focus.zone == Zone::Grid => format!("{} {} {total}", shell.focus.index + 1, tr.of_word).into(),
             _ => format!("{total} {noun}").into(),
         });
         let letters = if shell.has_letters() { LETTERS } else { "" };
@@ -738,6 +755,7 @@ impl View {
     // Player
 
     fn sync_player(&mut self, shell: &Shell) {
+        let tr = shell.tr();
         let state = self.window.global::<State>();
         let (app, player, ui) = (&shell.app, &shell.app.player, &shell.player);
         let item = app.current_item();
@@ -747,10 +765,10 @@ impl View {
         let position = player.position();
         let left = (duration - position).max(0.0);
         let status = if app.playback_pending() || (player.loading() && !player.has_frame()) {
-            "Loading".to_string()
+            tr.loading.to_string()
         } else if player.loading() {
             let percent = player.buffer_percent();
-            let percent = if percent > 0 { format!("Buffering {percent}%") } else { "Buffering".into() };
+            let percent = if percent > 0 { format!("{} {percent}%", tr.buffering) } else { tr.buffering.into() };
             format::join([percent, player.network_speed().map(format::transfer_rate).unwrap_or_default()])
         } else {
             String::new()
@@ -758,7 +776,11 @@ impl View {
         state.set_playback(Playback {
             title: title.into(),
             detail: detail.into(),
-            ends: if duration > 0.0 { format!("Ends {}", time_after(left)).into() } else { SharedString::new() },
+            ends: if duration > 0.0 {
+                format!("{} {}", tr.ends_prefix, time_after(left)).into()
+            } else {
+                SharedString::new()
+            },
             overview: item.overview.as_str().into(),
             position: format::clock(position).into(),
             duration: format::clock(duration).into(),
@@ -773,20 +795,20 @@ impl View {
         });
         let control = |control: &Control| {
             let (glyph, label) = match control {
-                Control::Pause if player.paused() => (Glyph::Play, "Play"),
-                Control::Pause => (Glyph::Pause, "Pause"),
-                Control::Stop => (Glyph::Stop, "Stop"),
-                Control::Audio => (Glyph::Audio, "Audio"),
-                Control::Subtitles => (Glyph::Subtitles, "Subtitles"),
-                Control::Quality => (Glyph::Quality, "Quality"),
-                Control::Next => (Glyph::Next, "Next episode"),
+                Control::Pause if player.paused() => (Glyph::Play, tr.play),
+                Control::Pause => (Glyph::Pause, tr.pause),
+                Control::Stop => (Glyph::Stop, tr.stop),
+                Control::Audio => (Glyph::Audio, tr.audio),
+                Control::Subtitles => (Glyph::Subtitles, tr.subtitles),
+                Control::Quality => (Glyph::Quality, tr.quality),
+                Control::Next => (Glyph::Next, tr.next_episode),
             };
             Action { glyph, label: label.into() }
         };
         self.controls.set(shell.controls().iter().map(control).collect());
         self.marks.set(shell.chapter_marks());
         let bar_width = (self.size.0 - 2.0 * MARGIN).max(1.0);
-        self.spans.set(layout_spans(app.segments(), duration, bar_width, |kind| kind.label().into()));
+        self.spans.set(layout_spans(app.segments(), duration, bar_width, |kind| tr.segment_label(kind).into()));
         state.set_stats_open(ui.stats);
         self.stats.set(if ui.stats { player_stats(shell) } else { Vec::new() });
 
@@ -838,15 +860,15 @@ impl View {
         let prompt = match (shell.prompt(), app.next_episode()) {
             (Some(Prompt::Skip(kind)), _) => PromptView {
                 kind: PromptKind::Skip,
-                label: format!("Skip {}", kind.label().to_lowercase()).into(),
+                label: format!("{} {}", tr.skip_prefix, tr.segment_label(kind).to_lowercase()).into(),
                 ..kept
             },
             (Some(Prompt::Next), Some(next)) => PromptView {
                 kind: PromptKind::Next,
                 heading: match left.ceil() {
-                    _ if player.paused() => "Next episode".into(),
-                    left if left < 60.0 => format!("Next episode in {left} s").into(),
-                    left => format!("Next episode in {}", format::clock(left)).into(),
+                    _ if player.paused() => tr.next_episode.into(),
+                    left if left < 60.0 => format!("{} {left} s", tr.next_episode_in).into(),
+                    left => format!("{} {}", tr.next_episode_in, format::clock(left)).into(),
                 },
                 title: next.title.as_str().into(),
                 detail: format::join([next.episode_code(), format::duration(next.runtime)]).into(),
@@ -870,13 +892,14 @@ fn interface_scale(width: f32, height: f32, system: f32, preference: f32) -> f32
 
 /// Builds the rows for the live "Stats for nerds" HUD overlay.
 fn player_stats(shell: &Shell) -> Vec<StatRow> {
+    let tr = shell.tr();
     let app = &shell.app;
     let player = &app.player;
     let stats = player.stats();
     let row = |label: &str, value: String| StatRow { label: label.into(), value: value.into() };
     let method = match app.play_method() {
-        Some(crate::playback::Method::DirectPlay) => "Direct play",
-        Some(crate::playback::Method::Transcode) => "Transcoding",
+        Some(crate::playback::Method::DirectPlay) => tr.direct_play,
+        Some(crate::playback::Method::Transcode) => tr.transcoding,
         None => "—",
     };
     let source_summary = app.current_source().media_info.lines().next().unwrap_or("").to_string();
@@ -895,9 +918,9 @@ fn player_stats(shell: &Shell) -> Vec<StatRow> {
     let video = if video_parts.is_empty() { "—".into() } else { video_parts.join(" · ") };
 
     let decoder = if stats.hwdec_current.is_empty() || stats.hwdec_current == "no" {
-        "Software".into()
+        tr.stats_software.into()
     } else {
-        format!("Hardware ({})", stats.hwdec_current)
+        format!("{} ({})", tr.stats_hardware, stats.hwdec_current)
     };
 
     let fps = match (stats.estimated_fps > 0.0, stats.container_fps > 0.0) {
@@ -938,27 +961,52 @@ fn player_stats(shell: &Shell) -> Vec<StatRow> {
         cache_parts.push(format!("{:.1} MiB", stats.cache_bytes as f64 / (1024.0 * 1024.0)));
     }
     if player.fully_buffered() {
-        cache_parts.push("Cached".into());
+        cache_parts.push(tr.stats_cached.into());
     } else if let Some(speed) = player.network_speed() {
         cache_parts.push(format::transfer_rate(speed));
     }
 
     let mut rows = vec![
-        row("Playback", playback),
-        row("Video", video),
-        row("Decoder", decoder),
-        row("Frame rate", fps),
+        row(tr.stats_playback, playback),
+        row(tr.stats_video, video),
+        row(tr.stats_decoder, decoder),
+        row(tr.stats_fps, fps),
     ];
     let video_rate = bitrate(stats.video_bitrate);
     if !video_rate.is_empty() {
-        rows.push(row("Video bitrate", video_rate));
+        rows.push(row(tr.stats_video_bitrate, video_rate));
     }
-    rows.push(row("Dropped frames", format!("VO: {} · Decoder: {}", stats.dropped_vo, stats.dropped_decoder)));
-    rows.push(row("A/V sync", format!("{:+.1} ms", stats.avsync * 1000.0)));
-    rows.push(row("Audio", audio_parts.join(" · ")));
-    rows.push(row("Subtitles", player.subtitle_track().into()));
-    rows.push(row("Buffer", cache_parts.join(" · ")));
+    rows.push(row(
+        tr.stats_dropped,
+        format!("{}: {} · {}: {}", tr.stats_vo, stats.dropped_vo, tr.stats_decoder_short, stats.dropped_decoder),
+    ));
+    rows.push(row(tr.stats_avsync, format!("{:+.1} ms", stats.avsync * 1000.0)));
+    rows.push(row(tr.stats_audio, audio_parts.join(" · ")));
+    rows.push(row(tr.stats_subtitles, player.subtitle_track().into()));
+    rows.push(row(tr.stats_buffer, cache_parts.join(" · ")));
     rows
+}
+
+fn ui_strings(tr: &'static Strings) -> UiStrings {
+    UiStrings {
+        search: tr.search.into(),
+        settings: tr.settings.into(),
+        account: tr.account.into(),
+        search_placeholder: tr.search_placeholder.into(),
+        sort_prefix: tr.sort_prefix.into(),
+        sign_in_prompt: tr.sign_in_prompt.into(),
+        server_address: tr.server_address.into(),
+        username: tr.username.into(),
+        password: tr.password.into(),
+        stay_signed_in: tr.stay_signed_in.into(),
+        sign_in: tr.sign_in.into(),
+        position: tr.position.into(),
+        play_now: tr.play_now.into(),
+        watch_credits: tr.watch_credits.into(),
+        stop: tr.stop.into(),
+        paused: tr.paused.into(),
+        stats_title: tr.stats_title.into(),
+    }
 }
 
 /// Places segment labels above the seek bar so neighboring labels do not overlap.
@@ -1133,11 +1181,12 @@ fn time_after(seconds: f64) -> String {
 /// Text in place of missing content.
 fn status(shell: &Shell, screen: Screen) -> String {
     let app = &shell.app;
+    let tr = shell.tr();
     match screen {
-        Screen::Connecting => "Connecting…".into(),
-        Screen::Home if shell.home_rows().is_empty() && !app.busy() => "Nothing here yet.".into(),
+        Screen::Connecting => tr.connecting.into(),
+        Screen::Home if shell.home_rows().is_empty() && !app.busy() => tr.nothing_here.into(),
         Screen::Library if !app.busy() && shell.has_results() && shell.grid().is_empty() => {
-            if shell.search.is_some() { "No titles match your search." } else { "No titles here." }.into()
+            if shell.search.is_some() { tr.no_search_results } else { tr.no_titles_here }.into()
         }
         _ => String::new(),
     }
@@ -1147,27 +1196,29 @@ fn hints(shell: &Shell, screen: Screen) -> Vec<Hint> {
     if matches!(screen, Screen::Player | Screen::Connecting) {
         return Vec::new();
     }
+    let tr = shell.tr();
     let pad = shell.gamepad;
     let hint =
         |button: &str, key: &str, label: &str| Hint { key: if pad { button } else { key }.into(), label: label.into() };
-    let mut hints = vec![hint("A", "Enter", if shell.focus.zone == Zone::Letters { "Filter" } else { "Select" })];
+    let mut hints =
+        vec![hint("A", "Enter", if shell.focus.zone == Zone::Letters { tr.filter } else { tr.select })];
     let on_episode = screen == Screen::Title
         && shell.focus.zone == Zone::Row
         && shell.title_rows().get(shell.focus.row) == Some(&TitleRow::Episodes);
     if on_episode {
-        hints[0].label = "Play".into();
-        hints.push(hint("X", "Space", "Details"));
+        hints[0].label = tr.play.into();
+        hints.push(hint("X", "Space", tr.details));
     }
     match screen {
-        Screen::Home | Screen::SignIn => hints.push(hint("B", "Esc", "Exit")),
-        _ => hints.push(hint("B", "Esc", "Back")),
+        Screen::Home | Screen::SignIn => hints.push(hint("B", "Esc", tr.exit)),
+        _ => hints.push(hint("B", "Esc", tr.back)),
     }
     if shell.app.signed_in() {
         if screen != Screen::Settings && shell.search.is_none() {
-            hints.push(hint("Y", "F", "Search"));
+            hints.push(hint("Y", "F", tr.search));
         }
         if screen != Screen::Settings {
-            hints.push(hint("Menu", "F1", "Settings"));
+            hints.push(hint("Menu", "F1", tr.settings));
         }
     }
     hints

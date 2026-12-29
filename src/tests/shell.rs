@@ -973,6 +973,26 @@ fn steam_prompt_respects_dont_show_again_and_triggers_install() {
 }
 
 #[test]
+fn language_setting_switches_interface_text() {
+    let mut stage = Stage::home();
+    assert_eq!(stage.shell.tabs()[0], "Home");
+    stage.press(Key::Settings);
+    let lang_row = stage.shell.settings().iter().position(|&s| s == Setting::Language).unwrap();
+    stage.shell.focus = at(Zone::Settings, 0, lang_row);
+    // auto -> en -> th
+    stage.keys(&[Key::Right, Key::Right]);
+    assert_eq!(stage.shell.app.settings.language(), "th");
+    assert_eq!(stage.shell.tabs()[0], "หน้าแรก");
+    assert_eq!(stage.shell.setting_item(Setting::Language).label, "ภาษา");
+    assert_eq!(stage.shell.setting_item(Setting::Language).value, "ไทย");
+    // th -> ja
+    stage.press(Key::Right);
+    assert_eq!(stage.shell.app.settings.language(), "ja");
+    assert_eq!(stage.shell.tabs()[0], "ホーム");
+    assert_eq!(stage.shell.setting_item(Setting::Language).label, "言語");
+}
+
+#[test]
 fn stats_for_nerds_toggles_via_key_and_quality_menu() {
     let mut stage = playing(json!([]), 120.0, 2400.0);
     assert!(!stage.shell.player.stats);

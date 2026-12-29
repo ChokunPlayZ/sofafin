@@ -160,12 +160,13 @@ impl Shell {
 
     /// The chapter and segment names at a position.
     pub fn seek_context(&self, position: f64) -> String {
+        let tr = self.tr();
         let chapters = playback::ordered_chapters(&self.app.current_item().chapters, self.app.player.duration());
         let chapter = chapters.iter().rposition(|chapter| chapter.ticks / TICKS <= position).map(|index| {
             let name = &chapters[index].name;
-            if name.is_empty() { format!("Chapter {}", index + 1) } else { name.clone() }
+            if name.is_empty() { format!("{} {}", tr.chapter_word, index + 1) } else { name.clone() }
         });
-        let segment = playback::active_segment(self.app.segments(), position).map(|segment| segment.kind.label());
+        let segment = playback::active_segment(self.app.segments(), position).map(|segment| tr.segment_label(segment.kind));
         // Chapters are often named after the segment they cover.
         let segment = segment.filter(|label| !chapter.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(label)));
         chapter.into_iter().chain(segment.map(String::from)).collect::<Vec<_>>().join(" · ")

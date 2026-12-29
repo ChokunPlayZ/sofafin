@@ -83,12 +83,12 @@ export component TopBar inherits Rectangle {
         BarButton {
             glyph: Glyph.search;
             number: State.tabs.length;
-            label: "Search";
+            label: State.tr.search;
         }
         BarButton {
             glyph: Glyph.settings;
             number: State.tabs.length + 1;
-            label: "Settings";
+            label: State.tr.settings;
         }
         profile := Rectangle {
             property <int> number: State.tabs.length + 2;
@@ -98,7 +98,7 @@ export component TopBar inherits Rectangle {
             border-radius: 22px;
             background: #4a4e52;
             accessible-role: button;
-            accessible-label: "Account";
+            accessible-label: State.tr.account;
             Label {
                 text: State.initial;
                 font-size: 17px;
@@ -347,7 +347,7 @@ export component LibraryPage inherits Rectangle {
         y: 80px;
         width: min(520px, root.width - 2 * Theme.margin - 220px);
         glyph: Glyph.search;
-        placeholder: "Search films, series, and episodes";
+        placeholder: State.tr.search-placeholder;
         text: State.query;
         field: 3;
         focused: State.zone == Zone.tools;
@@ -382,7 +382,7 @@ export component LibraryPage inherits Rectangle {
         }
         if !State.searching: Segment {
             inset: 14px;
-            text: "Sort: " + State.sort;
+            text: State.tr.sort-prefix + State.sort;
             filled: true;
             current: true;
             focused: State.zone == Zone.tools && State.index == State.filters.length;
@@ -437,7 +437,7 @@ export component SettingsPage inherits Rectangle {
         x: Theme.margin;
         y: 100px;
         height: 48px;
-        text: "Settings";
+        text: State.tr.settings;
         font-size: 36px;
         font-weight: 700;
     }
@@ -482,27 +482,27 @@ export component SignInPage inherits Rectangle {
             font-weight: 700;
         }
         Label {
-            text: "Sign in to your Jellyfin server.";
+            text: State.tr.sign-in-prompt;
             color: Theme.secondary;
             height: 34px;
             vertical-alignment: top;
         }
         TextField {
-            placeholder: "Server address";
+            placeholder: State.tr.server-address;
             text: State.server;
             field: 0;
             focused: State.zone == Zone.form && State.index == 0;
             clicked => { State.clicked(Zone.form, 0, 0); }
         }
         TextField {
-            placeholder: "Username";
+            placeholder: State.tr.username;
             text: State.username;
             field: 1;
             focused: State.zone == Zone.form && State.index == 1;
             clicked => { State.clicked(Zone.form, 0, 1); }
         }
         TextField {
-            placeholder: "Password";
+            placeholder: State.tr.password;
             text: State.password;
             password: true;
             field: 2;
@@ -516,7 +516,7 @@ export component SignInPage inherits Rectangle {
             background: self.focused ? white : #ffffff00;
             animate background { duration: Theme.quick; }
             accessible-role: checkbox;
-            accessible-label: "Stay signed in";
+            accessible-label: State.tr.stay-signed-in;
             accessible-checked: State.remember;
             Rectangle {
                 x: 12px;
@@ -536,12 +536,12 @@ export component SignInPage inherits Rectangle {
             Label {
                 x: 50px;
                 height: 100%;
-                text: "Stay signed in";
+                text: State.tr.stay-signed-in;
                 color: parent.focused ? Theme.background : Theme.text;
             }
             TouchArea { clicked => { State.clicked(Zone.form, 0, 3); } }
         }
-        for name[i] in ["Sign in", "Settings"]: Rectangle {
+        for name[i] in [State.tr.sign-in, State.tr.settings]: Rectangle {
             property <bool> focused: State.zone == Zone.form && State.index == i + 4;
             height: 52px;
             border-radius: 8px;

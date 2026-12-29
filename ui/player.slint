@@ -8,7 +8,7 @@ component SeekBar inherits Rectangle {
     property <length> thickness: root.focused ? 10px : 8px;
     height: 30px;
     accessible-role: slider;
-    accessible-label: "Position";
+    accessible-label: State.tr.position;
     accessible-value: State.playback.position;
 
     for span in State.spans: Rectangle {
@@ -236,9 +236,9 @@ component CreditsView inherits Rectangle {
                 spacing: 12px;
                 alignment: start;
                 for action[i] in [
-                    { glyph: Glyph.play, label: "Play now" },
-                    { glyph: Glyph.none, label: "Watch credits" },
-                    { glyph: Glyph.stop, label: "Stop" },
+                    { glyph: Glyph.play, label: State.tr.play-now },
+                    { glyph: Glyph.none, label: State.tr.watch-credits },
+                    { glyph: Glyph.stop, label: State.tr.stop },
                 ]: Button {
                     action: action;
                     inset: root.width < 700px ? 14px : 22px;
@@ -328,7 +328,7 @@ export component PlayerPage inherits Rectangle {
             alignment: center;
             spacing: 12px;
             Label {
-                text: "Paused";
+                text: State.tr.paused;
                 color: Theme.secondary;
                 font-weight: 600;
             }
@@ -459,7 +459,7 @@ export component PlayerPage inherits Rectangle {
             width: parent.width - 32px;
             spacing: 4px;
             Label {
-                text: "Stats for nerds";
+                text: State.tr.stats-title;
                 font-size: 15px;
                 font-weight: 700;
                 height: 22px;

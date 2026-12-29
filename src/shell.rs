@@ -3,6 +3,7 @@
 
 use crate::controller::{Controller, FILTERS, QUALITIES, SORTS, Shelf, Signal};
 use crate::format;
+use crate::i18n::{self, LANGUAGE_CODES, Language, Strings};
 use crate::model::{Item, PlayOptions, Source};
 use crate::playback::{AUTOMATIC, Method, OFF, TICKS};
 use crate::player_ui::{NEXT_ANSWERS, PlayerUi, Prompt};
@@ -178,6 +179,7 @@ pub enum TitleRow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Scale,
+    Language,
     Fullscreen,
     Mode,
     Limit,
@@ -283,6 +285,12 @@ impl Shell {
 
     pub fn screen(&self) -> Screen {
         self.screen
+    }
+    pub fn language(&self) -> Language {
+        Language::resolve(self.app.settings.language())
+    }
+    pub fn tr(&self) -> &'static Strings {
+        i18n::strings(self.language())
     }
     pub fn effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.effects)
@@ -546,7 +554,7 @@ impl Shell {
 
     /// Tab names: Home, then every library.
     pub fn tabs(&self) -> Vec<&str> {
-        std::iter::once("Home").chain(self.app.libraries().iter().map(|library| library.title.as_str())).collect()
+        std::iter::once(self.tr().home).chain(self.app.libraries().iter().map(|library| library.title.as_str())).collect()
     }
     pub fn active_tab(&self) -> Option<usize> {
         if self.search.is_some() {
@@ -1286,8 +1294,19 @@ impl Shell {
 
     pub fn settings(&self) -> Vec<Setting> {
         use Setting::*;
-        let mut settings =
-            vec![Scale, Fullscreen, Mode, Limit, Hardware, SmartTracks, Themes, Volume, AutoUpdate, CheckUpdates];
+        let mut settings = vec![
+            Scale,
+            Language,
+            Fullscreen,
+            Mode,
+            Limit,
+            Hardware,
+            SmartTracks,
+            Themes,
+            Volume,
+            AutoUpdate,
+            CheckUpdates,
+        ];
         if self.steam_available {
             settings.push(Steam);
         }
@@ -1300,11 +1319,13 @@ impl Shell {
 
     pub fn setting_item(&self, setting: Setting) -> MenuItem {
         let s = &self.app.settings;
+        let lang = self.language();
+        let tr = self.tr();
         let toggle = |label: &str, detail: &str, on: bool| MenuItem {
             label: label.into(),
             detail: detail.into(),
             kind: MenuKind::Toggle,
-            value: if on { "On" } else { "Off" }.into(),
+            value: if on { tr.on } else { tr.off }.into(),
             checked: on,
             enabled: true,
             ..MenuItem::default()
@@ -1323,17 +1344,27 @@ impl Shell {
         match setting {
             Setting::Scale => {
                 let percent = (s.ui_scale() * 100.0).round() as i64;
-                choice("Interface scale", "", format!("{percent}%"), percent <= 75, percent >= 150)
+                choice(tr.interface_scale, "", format!("{percent}%"), percent <= 75, percent >= 150)
             }
-            Setting::Fullscreen => toggle("Fullscreen", "", s.fullscreen()),
+            Setting::Language => {
+                let code = s.language();
+                choice(
+                    tr.language,
+                    tr.language_detail,
+                    i18n::language_label(code, lang),
+                    code == LANGUAGE_CODES[0],
+                    code == LANGUAGE_CODES[LANGUAGE_CODES.len() - 1],
+                )
+            }
+            Setting::Fullscreen => toggle(tr.fullscreen, "", s.fullscreen()),
             Setting::Mode => {
                 let (value, detail) = match s.playback_mode() {
-                    "direct" => ("Direct play", "Always plays the original file"),
-                    "transcode" => ("Transcode", "Always converts on the server"),
-                    _ => ("Automatic", "Plays the original file when possible"),
+                    "direct" => (tr.mode_direct, tr.mode_direct_detail),
+                    "transcode" => (tr.mode_transcode, tr.mode_transcode_detail),
+                    _ => (tr.mode_auto, tr.mode_auto_detail),
                 };
                 choice(
-                    "Playback mode",
+                    tr.playback_mode,
                     detail,
                     value.into(),
                     s.playback_mode() == "auto",
@@ -1344,68 +1375,60 @@ impl Shell {
                 let bitrate = s.bitrate();
                 let value = format!("{} Mbps", bitrate / 1_000_000);
                 let (first, last) = (bitrate <= BITRATES[0], bitrate >= BITRATES[BITRATES.len() - 1]);
-                choice("Streaming limit", "Changes apply to the next video", value, first, last)
+                choice(tr.streaming_limit, tr.streaming_limit_detail, value, first, last)
             }
-            Setting::Hardware => {
-                toggle("Hardware decoding", "Turn off if video looks broken or stutters", s.hardware_decoding())
-            }
-            Setting::SmartTracks => toggle(
-                "Smart track switching",
-                "Match your non-default audio and subtitle choices on the next episode",
-                s.smart_tracks(),
-            ),
-            Setting::Themes => toggle("Theme songs", "Play on series and film pages", s.theme_songs()),
+            Setting::Hardware => toggle(tr.hardware_decoding, tr.hardware_decoding_detail, s.hardware_decoding()),
+            Setting::SmartTracks => toggle(tr.smart_tracks, tr.smart_tracks_detail, s.smart_tracks()),
+            Setting::Themes => toggle(tr.theme_songs, tr.theme_songs_detail, s.theme_songs()),
             Setting::Volume => MenuItem {
-                label: "Theme volume".into(),
+                label: tr.theme_volume.into(),
                 kind: MenuKind::Slider,
                 value: format!("{}%", s.theme_song_volume()).into(),
                 fraction: s.theme_song_volume() as f32 / 100.0,
                 enabled: s.theme_songs(),
                 ..MenuItem::default()
             },
-            Setting::AutoUpdate => {
-                toggle("Automatic updates", "Check GitHub for new releases on startup", s.auto_update())
-            }
+            Setting::AutoUpdate => toggle(tr.auto_update, tr.auto_update_detail, s.auto_update()),
             Setting::CheckUpdates => {
                 let (label, detail) = match &self.update_progress {
                     UpdateProgress::Checking => {
-                        ("Checking for updates…".into(), format!("Current version {}", env!("CARGO_PKG_VERSION")))
+                        (tr.checking_updates.into(), format!("{} {}", tr.current_version, env!("CARGO_PKG_VERSION")))
                     }
                     UpdateProgress::Downloading(version) => {
-                        (format!("Installing Sofafin {version}…"), "Downloading and verifying from GitHub".into())
+                        (format!("{} {version}…", tr.installing_prefix), tr.downloading_from_github.into())
                     }
                     UpdateProgress::Ready(version) => {
-                        (format!("Restart to update to {version}"), "Update downloaded and verified".into())
+                        (format!("{} {version}", tr.restart_to_update), tr.update_downloaded.into())
                     }
                     UpdateProgress::Idle => match &self.update_offer {
                         Some(offer) => (
-                            format!("Update to Sofafin {}", offer.version),
-                            format!("Installed version {}", env!("CARGO_PKG_VERSION")),
+                            format!("{} {}", tr.update_to_prefix, offer.version),
+                            format!("{} {}", tr.installed_version, env!("CARGO_PKG_VERSION")),
                         ),
-                        None => ("Check for updates".into(), format!("Version {}", env!("CARGO_PKG_VERSION"))),
+                        None => (tr.check_updates.into(), format!("{} {}", tr.version_word, env!("CARGO_PKG_VERSION"))),
                     },
                 };
                 action(&label, &detail)
             }
             Setting::Steam => {
                 let label = if self.steam_installing {
-                    "Adding to Steam…"
+                    tr.adding_to_steam
                 } else if self.steam_installed {
-                    "Update Steam shortcut"
+                    tr.update_steam_shortcut
                 } else {
-                    "Add to Steam"
+                    tr.add_to_steam
                 };
-                action(label, "Adds non-Steam shortcut, media grid background, and icon")
+                action(label, tr.steam_detail)
             }
             Setting::Account => MenuItem {
                 label: self.app.username().into(),
-                detail: format!("Signed in to {}", s.get("server")).into(),
+                detail: format!("{} {}", tr.signed_in_to, s.get("server")).into(),
                 kind: MenuKind::Text,
                 enabled: true,
                 ..MenuItem::default()
             },
-            Setting::SignOut => action("Sign out", ""),
-            Setting::Exit => action("Exit Sofafin", ""),
+            Setting::SignOut => action(tr.sign_out, ""),
+            Setting::Exit => action(tr.exit_sofafin, ""),
         }
     }
 
@@ -1421,6 +1444,11 @@ impl Shell {
             Setting::Scale => {
                 let percent = (settings.ui_scale() * 20.0).round() as i64 + delta as i64;
                 settings.set_ui_scale(percent as f64 / 20.0);
+            }
+            Setting::Language => {
+                let current = LANGUAGE_CODES.iter().position(|&code| code == settings.language()).unwrap_or(0);
+                let next = current.saturating_add_signed(delta).min(LANGUAGE_CODES.len() - 1);
+                settings.set_language(LANGUAGE_CODES[next]);
             }
             Setting::Fullscreen => {
                 let on = !settings.fullscreen();
@@ -1493,6 +1521,7 @@ impl Shell {
                 // Accept cycles, so every value is reachable with one button.
                 match setting {
                     Setting::Scale => self.app.settings.set_ui_scale(0.75),
+                    Setting::Language => self.app.settings.set_language(LANGUAGE_CODES[0]),
                     Setting::Mode => self.app.settings.set_playback_mode(PLAYBACK_MODES[0]),
                     _ => self.app.settings.set_bitrate(BITRATES[0]),
                 }
@@ -1515,44 +1544,45 @@ impl Shell {
     /// Heading and body text of the open dialog.
     pub fn dialog_text(&self) -> (String, String) {
         let Some(dialog) = self.dialog() else { return Default::default() };
+        let tr = self.tr();
         match dialog {
             Dialog::Message => (String::new(), self.app.message().to_string()),
-            Dialog::Exit => ("Exit Sofafin?".into(), String::new()),
-            Dialog::SignOut => (format!("Sign out {}?", self.app.username()), String::new()),
-            Dialog::Sort => ("Sort by".into(), String::new()),
+            Dialog::Exit => (tr.exit_title.into(), String::new()),
+            Dialog::SignOut => (format!("{} {}?", tr.sign_out_prefix, self.app.username()), String::new()),
+            Dialog::Sort => (tr.sort_by.into(), String::new()),
             Dialog::Options => {
                 // The streams can be a long list, which has its own dialog.
                 let info = self.option_source().and_then(|source| source.media_info.lines().next());
-                ("Playback options".into(), info.unwrap_or_default().into())
+                (tr.playback_options.into(), info.unwrap_or_default().into())
             }
-            Dialog::Quality => ("Quality".into(), String::new()),
-            Dialog::Audio => ("Audio".into(), String::new()),
-            Dialog::Subtitles => ("Subtitles".into(), String::new()),
+            Dialog::Quality => (tr.quality.into(), String::new()),
+            Dialog::Audio => (tr.audio.into(), String::new()),
+            Dialog::Subtitles => (tr.subtitles.into(), String::new()),
             Dialog::Info if self.screen != Screen::Player => {
-                ("Media info".into(), self.option_source().map(|s| s.media_info.clone()).unwrap_or_default())
+                (tr.media_info.into(), self.option_source().map(|s| s.media_info.clone()).unwrap_or_default())
             }
             Dialog::Info => {
                 let method = match self.app.play_method() {
-                    Some(Method::DirectPlay) => "Direct play",
-                    Some(Method::Transcode) => "Transcoding",
+                    Some(Method::DirectPlay) => tr.direct_play,
+                    Some(Method::Transcode) => tr.transcoding,
                     None => "",
                 };
                 let info = self.app.current_source().media_info;
                 let player = &self.app.player;
-                let tracks = format!("Audio: {}\nSubtitles: {}", player.audio_track(), player.subtitle_track());
-                ("Media info".into(), format!("{method}\n{info}\n\n{tracks}"))
+                let tracks = format!("{}: {}\n{}: {}", tr.audio, player.audio_track(), tr.subtitles, player.subtitle_track());
+                (tr.media_info.into(), format!("{method}\n{info}\n\n{tracks}"))
             }
-            Dialog::Stop { .. } => ("Stop playing?".into(), "Your place is saved.".into()),
+            Dialog::Stop { .. } => (tr.stop_playing_title.into(), tr.stop_playing_body.into()),
             Dialog::Update => {
                 let Some(offer) = &self.update_offer else { return Default::default() };
                 let notes = if offer.notes.is_empty() {
-                    "A new release is ready to download from GitHub.".to_string()
+                    tr.update_default_notes.to_string()
                 } else {
                     offer.notes.clone()
                 };
                 (
-                    format!("Sofafin {} is available", offer.version),
-                    format!("Installed version: {}\n\n{notes}", env!("CARGO_PKG_VERSION")),
+                    format!("Sofafin {} {}", offer.version, tr.update_available_suffix),
+                    format!("{}: {}\n\n{notes}", tr.installed_version, env!("CARGO_PKG_VERSION")),
                 )
             }
             Dialog::UpdateReady => {
@@ -1560,18 +1590,16 @@ impl Shell {
                     UpdateProgress::Ready(version) => version.as_str(),
                     _ => "",
                 };
-                (format!("Sofafin {version} installed"), "Restart Sofafin to switch to the new version.".into())
+                (format!("Sofafin {version} {}", tr.update_installed_suffix), tr.update_installed_body.into())
             }
-            Dialog::SteamPrompt => (
-                "Add Sofafin to Steam?".into(),
-                "Steam was detected on this device. Add Sofafin as a non-Steam game with your media grid background and icon?"
-                    .into(),
-            ),
+            Dialog::SteamPrompt => (tr.steam_prompt_title.into(), tr.steam_prompt_body.into()),
         }
     }
 
     pub fn menu_items(&self) -> Vec<MenuItem> {
         let Some(dialog) = self.dialog() else { return Vec::new() };
+        let lang = self.language();
+        let tr = self.tr();
         let action = |label: &str| action_item(label, "");
         let option = |label: String, checked: bool| MenuItem {
             label: label.into(),
@@ -1581,27 +1609,31 @@ impl Shell {
             ..MenuItem::default()
         };
         match dialog {
-            Dialog::Message | Dialog::Info => vec![action("Close")],
-            Dialog::Exit => vec![action("Cancel"), action("Exit")],
-            Dialog::SignOut => vec![action("Cancel"), action("Sign out")],
-            Dialog::Stop { .. } => vec![action("Keep playing"), action("Stop")],
-            Dialog::Update => vec![action("Install update"), action("Later"), action("Skip this version")],
-            Dialog::UpdateReady => vec![action("Restart now"), action("Later")],
-            Dialog::SteamPrompt => vec![action("Add to Steam"), action("Not now"), action("Don't show again")],
-            Dialog::Sort => SORTS.iter().map(|&sort| option(sort.into(), sort == self.app.sort())).collect(),
+            Dialog::Message | Dialog::Info => vec![action(tr.close)],
+            Dialog::Exit => vec![action(tr.cancel), action(tr.exit)],
+            Dialog::SignOut => vec![action(tr.cancel), action(tr.sign_out)],
+            Dialog::Stop { .. } => vec![action(tr.keep_playing), action(tr.stop)],
+            Dialog::Update => vec![action(tr.install_update), action(tr.later), action(tr.skip_version)],
+            Dialog::UpdateReady => vec![action(tr.restart_now), action(tr.later)],
+            Dialog::SteamPrompt => vec![action(tr.add_to_steam), action(tr.not_now), action(tr.dont_show_again)],
+            Dialog::Sort => {
+                SORTS.iter().map(|&sort| option(tr.sort_label(sort).into(), sort == self.app.sort())).collect()
+            }
             Dialog::Quality => {
                 let current = self.app.options().quality;
-                let mut items: Vec<MenuItem> =
-                    QUALITIES.iter().map(|&value| option(format::quality(value), value == current)).collect();
-                items.push(action("Media info"));
+                let mut items: Vec<MenuItem> = QUALITIES
+                    .iter()
+                    .map(|&value| option(format::quality_localized(value, lang), value == current))
+                    .collect();
                 items.push(MenuItem {
-                    label: "Stats for nerds".into(),
+                    label: tr.stats_title.into(),
                     kind: MenuKind::Toggle,
-                    value: if self.player.stats { "On" } else { "Off" }.into(),
+                    value: if self.player.stats { tr.on } else { tr.off }.into(),
                     checked: self.player.stats,
                     enabled: true,
                     ..MenuItem::default()
                 });
+                items.push(action(tr.media_info));
                 items
             }
             Dialog::Audio | Dialog::Subtitles => {
@@ -1622,7 +1654,7 @@ impl Shell {
                         ..MenuItem::default()
                     })
                     .collect();
-                items.extend([action("Media info"), action("Done")]);
+                items.extend([action(tr.media_info), action(tr.done)]);
                 items
             }
         }
@@ -1631,7 +1663,7 @@ impl Shell {
     fn live_tracks(&self, subtitles: bool) -> (Vec<(i64, String)>, i64) {
         let (player, options) = (&self.app.player, self.app.options());
         let playing = if subtitles { player.subtitle_track() } else { player.audio_track() };
-        let choices = format::track_choices(&self.app.current_source(), subtitles, playing);
+        let choices = format::track_choices_localized(&self.app.current_source(), subtitles, playing, self.language());
         (choices, if subtitles { options.subtitle } else { options.audio })
     }
 
@@ -1643,22 +1675,34 @@ impl Shell {
 
     fn option_rows(&self) -> Vec<OptionRow> {
         let Some(page) = self.titles.last() else { return Vec::new() };
+        let lang = self.language();
+        let tr = self.tr();
         let mut rows = Vec::new();
-        let mut add = |label, choices: Vec<(i64, String)>, value: i64| {
+        let mut add = |field: OptionField, label: &'static str, choices: Vec<(i64, String)>, value: i64| {
             let current = choices.iter().position(|(choice, _)| *choice == value).unwrap_or(0);
-            rows.push(OptionRow { label, choices, current });
+            rows.push(OptionRow { field, label, choices, current });
         };
         let sources = &page.item.sources;
         if sources.len() > 1 {
             let names = sources.iter().enumerate().map(|(i, source)| (i as i64, source.name.clone())).collect();
             let current = sources.iter().position(|source| source.id == page.options.source_id).unwrap_or(0);
-            add("Version", names, current as i64);
+            add(OptionField::Version, tr.version_word, names, current as i64);
         }
-        add("Quality", QUALITIES.iter().map(|&value| (value, format::quality(value))).collect(), page.options.quality);
+        add(
+            OptionField::Quality,
+            tr.quality,
+            QUALITIES.iter().map(|&value| (value, format::quality_localized(value, lang))).collect(),
+            page.options.quality,
+        );
         let fallback = Source::default();
         let source = self.option_source().unwrap_or(&fallback);
-        add("Audio", format::track_choices(source, false, ""), page.options.audio);
-        add("Subtitles", format::track_choices(source, true, ""), page.options.subtitle);
+        add(OptionField::Audio, tr.audio, format::track_choices_localized(source, false, "", lang), page.options.audio);
+        add(
+            OptionField::Subtitles,
+            tr.subtitles,
+            format::track_choices_localized(source, true, "", lang),
+            page.options.subtitle,
+        );
         rows
     }
 
@@ -1670,16 +1714,16 @@ impl Shell {
         let next = if wrap { next.rem_euclid(count) } else { next.clamp(0, count - 1) } as usize;
         let value = row.choices[next].0;
         let Some(page) = self.titles.last_mut() else { return };
-        match row.label {
-            "Version" if next != row.current => {
+        match row.field {
+            OptionField::Version if next != row.current => {
                 // Stream numbers differ between versions.
                 page.options.source_id = page.item.sources[next].id.clone();
                 page.options.audio = AUTOMATIC;
                 page.options.subtitle = AUTOMATIC;
             }
-            "Quality" => page.options.quality = value,
-            "Audio" => page.options.audio = value,
-            "Subtitles" => page.options.subtitle = value,
+            OptionField::Quality => page.options.quality = value,
+            OptionField::Audio => page.options.audio = value,
+            OptionField::Subtitles => page.options.subtitle = value,
             _ => {}
         }
     }
@@ -1724,11 +1768,11 @@ impl Shell {
         match dialog {
             Dialog::Options if index < self.option_rows().len() => return self.adjust_option(index, 1, true),
             Dialog::Options if index == self.option_rows().len() => return self.open_dialog(Dialog::Info),
-            Dialog::Quality if index == QUALITIES.len() => return self.open_dialog(Dialog::Info),
-            Dialog::Quality if index == QUALITIES.len() + 1 => {
+            Dialog::Quality if index == QUALITIES.len() => {
                 self.player.stats = !self.player.stats;
                 return;
             }
+            Dialog::Quality if index == QUALITIES.len() + 1 => return self.open_dialog(Dialog::Info),
             Dialog::Stop { .. } if index == 1 => {
                 self.popups.pop();
                 return self.app.stop_playback();
@@ -1854,7 +1898,8 @@ impl Shell {
             None => {
                 self.update_offer = None;
                 if manual {
-                    self.app.notify(&format!("Sofafin {} is up to date.", env!("CARGO_PKG_VERSION")));
+                    let msg = format!("Sofafin {} {}", env!("CARGO_PKG_VERSION"), self.tr().up_to_date_suffix);
+                    self.app.notify(&msg);
                 }
             }
         }
@@ -1883,7 +1928,16 @@ impl Shell {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OptionField {
+    Version,
+    Quality,
+    Audio,
+    Subtitles,
+}
+
 struct OptionRow {
+    field: OptionField,
     label: &'static str,
     choices: Vec<(i64, String)>,
     current: usize,

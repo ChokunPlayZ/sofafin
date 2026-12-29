@@ -1,5 +1,6 @@
 //! Text shown to people: durations, facts about a title, and stream choices.
 
+use crate::i18n::{self, Language};
 use crate::model::{Item, Source, Track};
 use crate::playback::{AUTOMATIC, OFF};
 
@@ -16,11 +17,15 @@ pub fn duration(seconds: f64) -> String {
 
 /// "38 min left" for a partly watched title.
 pub fn remaining(item: &Item) -> String {
+    remaining_localized(item, Language::En)
+}
+
+pub fn remaining_localized(item: &Item, lang: Language) -> String {
     if item.progress <= 0.0 || item.progress >= 1.0 {
         return String::new();
     }
     let left = duration((item.runtime * (1.0 - item.progress)).max(60.0));
-    if left.is_empty() { left } else { format!("{left} left") }
+    if left.is_empty() { left } else { format!("{left} {}", i18n::strings(lang).left_word) }
 }
 
 /// "24:10" or "1:02:03".
@@ -72,9 +77,14 @@ pub fn numbered(item: &Item) -> String {
 }
 
 pub fn quality(value: i64) -> String {
+    quality_localized(value, Language::En)
+}
+
+pub fn quality_localized(value: i64, lang: Language) -> String {
+    let tr = i18n::strings(lang);
     match value {
-        0 => "Automatic".into(),
-        ..0 => "Original".into(),
+        0 => tr.automatic.into(),
+        ..0 => tr.original.into(),
         bitrate => format!("{} Mbps", bitrate / 1_000_000),
     }
 }
@@ -82,18 +92,23 @@ pub fn quality(value: i64) -> String {
 /// The choices for an audio or subtitle menu, as (stream index, label).
 /// `playing` is the track mpv reports, when something is playing.
 pub fn track_choices(source: &Source, subtitles: bool, playing: &str) -> Vec<(i64, String)> {
+    track_choices_localized(source, subtitles, playing, Language::En)
+}
+
+pub fn track_choices_localized(source: &Source, subtitles: bool, playing: &str, lang: Language) -> Vec<(i64, String)> {
+    let tr = i18n::strings(lang);
     let (tracks, default) =
         if subtitles { (&source.subtitles, source.default_subtitle) } else { (&source.audio, source.default_audio) };
     let label = |track: &Track| track.label.clone();
     let automatic = match tracks.iter().find(|track| track.index == default) {
         Some(track) => label(track),
-        None if default == OFF || (subtitles && tracks.is_empty()) => "Off".into(),
+        None if default == OFF || (subtitles && tracks.is_empty()) => tr.off.into(),
         None if !playing.is_empty() && playing != "Auto" => playing.into(),
-        None => tracks.first().filter(|_| !subtitles).map_or("Server preference".into(), label),
+        None => tracks.first().filter(|_| !subtitles).map_or(tr.server_preference.into(), label),
     };
-    let mut choices = vec![(AUTOMATIC, format!("Automatic · {automatic}"))];
+    let mut choices = vec![(AUTOMATIC, format!("{} · {automatic}", tr.automatic))];
     if subtitles {
-        choices.push((OFF, "Off".into()));
+        choices.push((OFF, tr.off.into()));
     }
     choices.extend(tracks.iter().map(|track| (track.index, track.label.clone())));
     choices

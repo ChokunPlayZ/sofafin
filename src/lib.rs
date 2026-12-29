@@ -6,6 +6,7 @@ pub mod controller;
 pub mod format;
 pub mod headless;
 pub mod http;
+pub mod i18n;
 pub mod images;
 pub mod inhibit;
 pub mod input;

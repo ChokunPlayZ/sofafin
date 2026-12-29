@@ -73,6 +73,26 @@ export struct Span { start: float, end: float, label: string, label-x: length }
 
 export struct StatRow { label: string, value: string }
 
+export struct UiStrings {
+    search: string,
+    settings: string,
+    account: string,
+    search-placeholder: string,
+    sort-prefix: string,
+    sign-in-prompt: string,
+    server-address: string,
+    username: string,
+    password: string,
+    stay-signed-in: string,
+    sign-in: string,
+    position: string,
+    play-now: string,
+    watch-credits: string,
+    stop: string,
+    paused: string,
+    stats-title: string,
+}
+
 export struct Playback {
     title: string,
     detail: string,
@@ -119,6 +139,7 @@ export struct PromptView {
 }
 
 export global State {
+    in property <UiStrings> tr;
     in property <Page> page;
     in property <Zone> zone;
     in property <int> row;
