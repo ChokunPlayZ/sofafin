@@ -1,0 +1,208 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref or tag to build (defaults to current ref)'
+        required: false
+        type: string
+      publish:
+        description: 'Publish a GitHub Release (requires a v* tag)'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: 'Mark the GitHub Release as a prerelease'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  verify:
+    name: Verify and package source
+    runs-on: ubuntu-24.04
+    container: rust:1-trixie
+    timeout-minutes: 40
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig-dev libmpv2 libsdl2-2.0-0 ffmpeg dbus-daemon desktop-file-utils
+          rustup component add rustfmt clippy
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust Git workspace in container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Check documentation and desktop entry
+        run: |
+          cargo xtask check-docs
+          desktop-file-validate packaging/moe.ckl.sofafin.desktop
+      - name: Check formatting and lints
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run tests
+        env:
+          SOFAFIN_REQUIRE_MEDIA: 1
+          SOFAFIN_TEST_BUS: 1
+        run: dbus-run-session -- cargo test --workspace --locked
+      - name: Package source archive
+        env:
+          BUILD_REF: ${{ inputs.ref || github.ref_name }}
+        run: |
+          cargo xtask package-source --ref "$BUILD_REF" --output-dir dist
+          cd dist
+          sha256sum --check ./*.sha256
+      - name: Upload source archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-source
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux:
+    name: Build (${{ matrix.target }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+          - target: linux-aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    container: rust:1-bookworm
+    timeout-minutes: 40
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends pkg-config libfontconfig-dev
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Build and package release archive
+        run: |
+          cargo xtask package-release --output-dir dist --target "${{ matrix.target }}"
+          cd dist
+          sha256sum --check ./*.sha256
+          tar -xzf sofafin-*.tar.gz
+          ./sofafin-*/sofafin --version
+      - name: Upload release archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows:
+    name: Build (windows-x86_64)
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Ensure current stable Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - name: Build and package release archive
+        shell: pwsh
+        run: |
+          cargo xtask package-release --output-dir dist --target windows-x86_64
+          $archive = Get-ChildItem dist\sofafin-*.tar.gz | Select-Object -First 1
+          $checksum = (Get-Content "$($archive.FullName).sha256").Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)[0]
+          $actual = (Get-FileHash -Algorithm SHA256 $archive.FullName).Hash.ToLowerInvariant()
+          if ($actual -ne $checksum) { throw "Checksum mismatch: expected $checksum, got $actual" }
+      - name: Upload release archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-windows-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, build-linux, build-windows]
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(inputs.ref, 'v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - name: Download release artifacts
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Combine and verify checksums
+        run: |
+          cd release-assets
+          cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          ls -la
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.ref || github.ref_name }}
+          FORCE_PRERELEASE: ${{ inputs.prerelease || false }}
+        run: |
+          VERSION="${TAG#v}"
+          NOTES_FILE="release-notes.md"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" || $0 ~ "^## " ver "($| )" { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$NOTES_FILE"
+
+          ARGS=(release create "$TAG" release-assets/* --verify-tag --title "Sofafin $TAG")
+          if [ -s "$NOTES_FILE" ]; then
+            ARGS+=(--notes-file "$NOTES_FILE")
+          else
+            ARGS+=(--generate-notes)
+          fi
+          if [ "$FORCE_PRERELEASE" = "true" ] || [[ "$TAG" == *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
+          gh "${ARGS[@]}"

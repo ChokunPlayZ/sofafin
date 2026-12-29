@@ -15,6 +15,9 @@ Commands:
       Check local Markdown links and heading anchors, without network access.
   package-source [--ref REF] [--output-dir DIR]
       Archive one committed source tree with a SHA-256 sidecar. Defaults: HEAD, dist/.
+  package-release [--output-dir DIR] [--target NAME] [--skip-build]
+      Build the release executable and bundle it into a .tar.gz archive with a
+      SHA-256 sidecar. Defaults: dist/, current OS and architecture.
   install [--prefix DIR]
       Build the release executable and install it with its desktop entry, icon, and
       documentation. Default prefix: /usr/local. DESTDIR is honoured.
@@ -47,6 +50,19 @@ fn run(arguments: &[String]) -> Result<()> {
         "package-source" => {
             let [reference, output] = options(rest, ["--ref", "--output-dir"])?;
             package::source(reference.as_deref().unwrap_or("HEAD"), &output.map_or(root().join("dist"), PathBuf::from))
+        }
+        "package-release" => {
+            let mut skip_build = false;
+            let mut filtered = Vec::new();
+            for argument in rest {
+                if argument == "--skip-build" {
+                    skip_build = true;
+                } else {
+                    filtered.push(argument.clone());
+                }
+            }
+            let [output, target] = options(&filtered, ["--output-dir", "--target"])?;
+            package::release(&output.map_or(root().join("dist"), PathBuf::from), target.as_deref(), skip_build)
         }
         "install" => {
             let [prefix] = options(rest, ["--prefix"])?;
