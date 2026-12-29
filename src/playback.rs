@@ -770,10 +770,19 @@ mod tests {
             {"Type": "Video", "Index": 0, "Codec": "hevc", "Width": 1920, "Height": 1080},
             {"Type": "Audio", "Index": 2, "DisplayTitle": "English · AAC stereo"},
             {"Type": "Subtitle", "Index": 5, "Language": "tha", "Codec": "srt"}]});
-        assert_eq!(tracks(&source, "Audio"), [Track { index: 2, label: "English · AAC stereo".into(), ..Track::default() }]);
+        assert_eq!(
+            tracks(&source, "Audio"),
+            [Track { index: 2, label: "English · AAC stereo".into(), ..Track::default() }]
+        );
         assert_eq!(
             tracks(&source, "Subtitle"),
-            [Track { index: 5, label: "tha · srt".into(), language: "tha".into(), codec: "srt".into(), ..Track::default() }]
+            [Track {
+                index: 5,
+                label: "tha · srt".into(),
+                language: "tha".into(),
+                codec: "srt".into(),
+                ..Track::default()
+            }]
         );
         let info = "MKV · 8.0 Mbps\nVideo: HEVC · 1920×1080\nAudio: English · AAC stereo\nSubtitle: SRT · tha";
         assert_eq!(media_info(&source), info);
@@ -782,16 +791,68 @@ mod tests {
     #[test]
     fn smart_track_matching_picks_the_closest_stream() {
         let ep1 = vec![
-            Track { index: 3, label: "English - Signs & Songs".into(), language: "eng".into(), title: "Signs & Songs".into(), codec: "ass".into(), forced: true, ..Track::default() },
-            Track { index: 4, label: "English - Full".into(), language: "eng".into(), title: "Full Subtitles".into(), codec: "ass".into(), ..Track::default() },
-            Track { index: 5, label: "Thai".into(), language: "tha".into(), title: "Thai".into(), codec: "srt".into(), external: true, ..Track::default() },
+            Track {
+                index: 3,
+                label: "English - Signs & Songs".into(),
+                language: "eng".into(),
+                title: "Signs & Songs".into(),
+                codec: "ass".into(),
+                forced: true,
+                ..Track::default()
+            },
+            Track {
+                index: 4,
+                label: "English - Full".into(),
+                language: "eng".into(),
+                title: "Full Subtitles".into(),
+                codec: "ass".into(),
+                ..Track::default()
+            },
+            Track {
+                index: 5,
+                label: "Thai".into(),
+                language: "tha".into(),
+                title: "Thai".into(),
+                codec: "srt".into(),
+                external: true,
+                ..Track::default()
+            },
         ];
         // Episode 2 has different indices and reordered tracks.
         let ep2 = vec![
-            Track { index: 10, label: "Japanese".into(), language: "jpn".into(), codec: "srt".into(), ..Track::default() },
-            Track { index: 11, label: "Thai (External)".into(), language: "th".into(), title: "Thai".into(), codec: "srt".into(), external: true, ..Track::default() },
-            Track { index: 12, label: "English (Full)".into(), language: "en".into(), title: "Full Subtitles".into(), codec: "ass".into(), ..Track::default() },
-            Track { index: 13, label: "English (Signs)".into(), language: "en".into(), title: "Signs & Songs".into(), codec: "ass".into(), forced: true, ..Track::default() },
+            Track {
+                index: 10,
+                label: "Japanese".into(),
+                language: "jpn".into(),
+                codec: "srt".into(),
+                ..Track::default()
+            },
+            Track {
+                index: 11,
+                label: "Thai (External)".into(),
+                language: "th".into(),
+                title: "Thai".into(),
+                codec: "srt".into(),
+                external: true,
+                ..Track::default()
+            },
+            Track {
+                index: 12,
+                label: "English (Full)".into(),
+                language: "en".into(),
+                title: "Full Subtitles".into(),
+                codec: "ass".into(),
+                ..Track::default()
+            },
+            Track {
+                index: 13,
+                label: "English (Signs)".into(),
+                language: "en".into(),
+                title: "Signs & Songs".into(),
+                codec: "ass".into(),
+                forced: true,
+                ..Track::default()
+            },
         ];
 
         let thai_pref = TrackPreference::Match(TrackSignature::from_tracks(&ep1, 5).unwrap());

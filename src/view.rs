@@ -2,7 +2,7 @@
 
 use crate::controller::{FILTERS, Shelf};
 use crate::format;
-use crate::i18n::{Language, Strings};
+use crate::i18n::{self, Language, Strings};
 use crate::images::{Images, Size};
 use crate::model::{Artwork, Item};
 use crate::player_ui::{Control, Prompt};
@@ -105,6 +105,7 @@ pub struct View {
     credits: bool,
     /// Last ready trickplay tile for the current item, kept visible while another sheet loads.
     last_preview: Option<(String, i32, i32, i32, i32, i32)>,
+    lang: Language,
 }
 
 impl View {
@@ -140,6 +141,7 @@ impl View {
             watched: false,
             credits: false,
             last_preview: None,
+            lang: Language::En,
         };
         let state = view.window.global::<State>();
         state.on_picture(move |id| images.borrow().picture(id));
@@ -290,6 +292,7 @@ impl View {
     }
 
     pub fn sync(&mut self, shell: &Shell) {
+        self.lang = shell.language();
         self.images.borrow_mut().begin();
         let screen = shell.screen();
         self.turn_page(shell, screen);
@@ -386,9 +389,8 @@ impl View {
         selected: usize,
         load: bool,
         season: bool,
-        lang: Language,
-        tr: &'static Strings,
     ) -> Row {
+        let tr = i18n::strings(self.lang);
         let mut strip = Strip::new(shape, self.size.0, 0.0);
         if shelf.items.is_empty() {
             let count = if shelf.loading { 8 } else { 0 };
@@ -404,12 +406,13 @@ impl View {
         }
         strip.offset = strip.follow(selected, shelf.items.len());
         let cards = self.cards(number, shelf.items.len(), &strip, |view, index| {
-            view.item_card(&shelf.items[index], index, shape, season, load, lang)
+            view.item_card(&shelf.items[index], index, shape, season, load)
         });
         Row { shape, offset: strip.offset, selected: selected as i32, cards, ..Row::default() }
     }
 
-    fn item_card(&self, item: &Item, index: usize, shape: Shape, season: bool, load: bool, lang: Language) -> Card {
+    fn item_card(&self, item: &Item, index: usize, shape: Shape, season: bool, load: bool) -> Card {
+        let lang = self.lang;
         let (width, height) = card_size(shape);
         let art = if shape == Shape::Wide { still(item) } else { &item.poster };
         let (title, detail) = if season {
@@ -439,7 +442,6 @@ impl View {
     }
 
     fn sync_home(&mut self, shell: &Shell) {
-        let lang = shell.language();
         let tr = shell.tr();
         let top = shell.shelf_top();
         let lead_height = top - 30.0;
@@ -455,7 +457,7 @@ impl View {
                 scroll = y;
             }
             let near = number + 1 >= current && number <= current + 1;
-            let mut row = self.shelf_row(number, shelf, shape, shell.home_position(&shelf.title), near, false, lang, tr);
+            let mut row = self.shelf_row(number, shelf, shape, shell.home_position(&shelf.title), near, false);
             row.heading = tr.shelf_title(&shelf.title).into();
             row.top = y;
             y += strip_height(shape, true) + 34.0;
@@ -552,16 +554,15 @@ impl View {
                 TitleRow::Episodes => match shell.season() {
                     Some(season) => {
                         let selected = if focused { selected } else { shell.episode_position() };
-                        self.shelf_row(number, season, Shape::Wide, selected, true, true, lang, tr)
+                        self.shelf_row(number, season, Shape::Wide, selected, true, true)
                     }
                     None => Row::default(),
                 },
                 TitleRow::Following => {
                     let next = detail.next_episode.clone().unwrap_or_default();
                     let strip = Strip::new(Shape::Wide, self.size.0, 0.0);
-                    let cards = self.cards(number, 1, &strip, |view, _| {
-                        view.item_card(&next, 0, Shape::Wide, true, true, lang)
-                    });
+                    let cards =
+                        self.cards(number, 1, &strip, |view, _| view.item_card(&next, 0, Shape::Wide, true, true));
                     Row { shape: Shape::Wide, heading: tr.next_episode.into(), cards, ..Row::default() }
                 }
                 TitleRow::Chapters => self.chapter_row(number, item, selected, tr),
@@ -691,7 +692,6 @@ impl View {
     }
 
     fn sync_library(&mut self, shell: &Shell) {
-        let lang = shell.language();
         let tr = shell.tr();
         let state = self.window.global::<State>();
         let columns = shell.columns();
@@ -701,7 +701,7 @@ impl View {
         let height = self.size.1 - 144.0 - HINTS;
         let (offset, visible) = grid_window(shell.grid_position(), columns, count, height);
         let cards = ring(visible, count).into_iter().map(|index| match items.get(index) {
-            Some(item) => self.item_card(item, index, Shape::Grid, false, true, lang),
+            Some(item) => self.item_card(item, index, Shape::Grid, false, true),
             None => blank_card(index),
         });
         self.grid.set(cards.collect());
@@ -1239,8 +1239,7 @@ fn hints(shell: &Shell, screen: Screen) -> Vec<Hint> {
     let pad = shell.gamepad;
     let hint =
         |button: &str, key: &str, label: &str| Hint { key: if pad { button } else { key }.into(), label: label.into() };
-    let mut hints =
-        vec![hint("A", "Enter", if shell.focus.zone == Zone::Letters { tr.filter } else { tr.select })];
+    let mut hints = vec![hint("A", "Enter", if shell.focus.zone == Zone::Letters { tr.filter } else { tr.select })];
     let on_episode = screen == Screen::Title
         && shell.focus.zone == Zone::Row
         && shell.title_rows().get(shell.focus.row) == Some(&TitleRow::Episodes);

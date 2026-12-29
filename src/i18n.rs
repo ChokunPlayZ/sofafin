@@ -103,11 +103,7 @@ fn windows_locale() -> Option<String> {
             lib.get(b"GetUserDefaultLocaleName\0").ok()?;
         let mut buf = [0u16; 85];
         let len = func(buf.as_mut_ptr(), buf.len() as i32);
-        if len > 1 {
-            Some(String::from_utf16_lossy(&buf[..(len as usize - 1)]))
-        } else {
-            None
-        }
+        if len > 1 { Some(String::from_utf16_lossy(&buf[..(len as usize - 1)])) } else { None }
     }
 }
 

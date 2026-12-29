@@ -359,7 +359,10 @@ mod tests {
 
     #[test]
     fn overview_converts_br_tags_and_entities() {
-        assert_eq!(clean_overview("First line<br>Second line<br/>Third<BR />Fourth"), "First line\nSecond line\nThird\nFourth");
+        assert_eq!(
+            clean_overview("First line<br>Second line<br/>Third<BR />Fourth"),
+            "First line\nSecond line\nThird\nFourth"
+        );
         assert_eq!(clean_overview("<p>Para one</p><p>Para two</p>"), "Para one\n\nPara two");
         assert_eq!(clean_overview("Rock &amp; Roll &lt;3 &quot;Yes&quot; &#39;ok&#39;"), "Rock & Roll <3 \"Yes\" 'ok'");
         assert_eq!(clean_overview("Plain text\r\nnext line"), "Plain text\nnext line");

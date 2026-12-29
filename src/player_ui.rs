@@ -166,7 +166,8 @@ impl Shell {
             let name = &chapters[index].name;
             if name.is_empty() { format!("{} {}", tr.chapter_word, index + 1) } else { name.clone() }
         });
-        let segment = playback::active_segment(self.app.segments(), position).map(|segment| tr.segment_label(segment.kind));
+        let segment =
+            playback::active_segment(self.app.segments(), position).map(|segment| tr.segment_label(segment.kind));
         // Chapters are often named after the segment they cover.
         let segment = segment.filter(|label| !chapter.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(label)));
         chapter.into_iter().chain(segment.map(String::from)).collect::<Vec<_>>().join(" · ")

@@ -469,7 +469,10 @@ fn pause_seek_eof_and_stop_report_accurate_progress() {
     // Seeking immediately updates position and reports progress.
     stage.shell.app.seek_relative(300.0);
     let after_seek = stage.network.last("Playing/Progress").unwrap().json();
-    assert_eq!((&after_seek["EventName"], &after_seek["PositionTicks"]), (&json!("TimeUpdate"), &json!(4_200_000_000i64)));
+    assert_eq!(
+        (&after_seek["EventName"], &after_seek["PositionTicks"]),
+        (&json!("TimeUpdate"), &json!(4_200_000_000i64))
+    );
 
     // Negative mpv time-pos is clamped to 0.
     stage.mpv.push(Event::Position(-0.5));

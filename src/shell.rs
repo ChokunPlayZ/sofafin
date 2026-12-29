@@ -564,7 +564,9 @@ impl Shell {
 
     /// Tab names: Home, then every library.
     pub fn tabs(&self) -> Vec<&str> {
-        std::iter::once(self.tr().home).chain(self.app.libraries().iter().map(|library| library.title.as_str())).collect()
+        std::iter::once(self.tr().home)
+            .chain(self.app.libraries().iter().map(|library| library.title.as_str()))
+            .collect()
     }
     pub fn active_tab(&self) -> Option<usize> {
         if self.search.is_some() {
@@ -1663,17 +1665,15 @@ impl Shell {
                 };
                 let info = self.app.current_source().media_info;
                 let player = &self.app.player;
-                let tracks = format!("{}: {}\n{}: {}", tr.audio, player.audio_track(), tr.subtitles, player.subtitle_track());
+                let tracks =
+                    format!("{}: {}\n{}: {}", tr.audio, player.audio_track(), tr.subtitles, player.subtitle_track());
                 (tr.media_info.into(), format!("{method}\n{info}\n\n{tracks}"))
             }
             Dialog::Stop { .. } => (tr.stop_playing_title.into(), tr.stop_playing_body.into()),
             Dialog::Update => {
                 let Some(offer) = &self.update_offer else { return Default::default() };
-                let notes = if offer.notes.is_empty() {
-                    tr.update_default_notes.to_string()
-                } else {
-                    offer.notes.clone()
-                };
+                let notes =
+                    if offer.notes.is_empty() { tr.update_default_notes.to_string() } else { offer.notes.clone() };
                 (
                     format!("Sofafin {} {}", offer.version, tr.update_available_suffix),
                     format!("{}: {}\n\n{notes}", tr.installed_version, env!("CARGO_PKG_VERSION")),

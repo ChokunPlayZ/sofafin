@@ -172,11 +172,17 @@ fn tabs_switch_between_home_and_libraries() {
     stage.press(Key::Accept);
     assert_eq!(stage.shell.screen(), Screen::Title);
     stage.press(Key::NextTab);
-    assert_eq!((stage.shell.screen(), stage.shell.active_tab(), stage.shell.app.title()), (Screen::Library, Some(2), "Shows"));
+    assert_eq!(
+        (stage.shell.screen(), stage.shell.active_tab(), stage.shell.app.title()),
+        (Screen::Library, Some(2), "Shows")
+    );
     stage.press(Key::Settings);
     assert_eq!(stage.shell.screen(), Screen::Settings);
     stage.press(Key::PreviousTab);
-    assert_eq!((stage.shell.screen(), stage.shell.active_tab(), stage.shell.app.title()), (Screen::Library, Some(1), "Movies"));
+    assert_eq!(
+        (stage.shell.screen(), stage.shell.active_tab(), stage.shell.app.title()),
+        (Screen::Library, Some(1), "Movies")
+    );
 }
 
 #[test]

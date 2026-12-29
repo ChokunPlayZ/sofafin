@@ -581,7 +581,8 @@ impl Controller {
         self.api.get(&format!("Users/{}/Views", self.user_id), &[], Tag::Views { generation });
         let resume_path = format!("Users/{}/Items/Resume", self.user_id);
         let resume_query = [("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS), ("MediaTypes", "Video")];
-        let next_query = [("UserId", self.user_id.as_str()), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)];
+        let next_query =
+            [("UserId", self.user_id.as_str()), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)];
         if ordered {
             self.api.get_ordered(&resume_path, &resume_query, Tag::HomeShelf { generation, index: 0 });
             self.api.get_ordered("Shows/NextUp", &next_query, Tag::HomeShelf { generation, index: 1 });
@@ -599,7 +600,8 @@ impl Controller {
         let generation = self.generation;
         let resume_path = format!("Users/{}/Items/Resume", self.user_id);
         let resume_query = [("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS), ("MediaTypes", "Video")];
-        let next_query = [("UserId", self.user_id.as_str()), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)];
+        let next_query =
+            [("UserId", self.user_id.as_str()), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)];
         self.api.get_ordered(&resume_path, &resume_query, Tag::RefreshHomeShelf { generation, index: 0 });
         self.api.get_ordered("Shows/NextUp", &next_query, Tag::RefreshHomeShelf { generation, index: 1 });
     }
@@ -1088,8 +1090,11 @@ impl Controller {
             return;
         }
         self.smart_renegotiated = false;
-        if let Some(source) =
-            item.sources.iter().find(|s| !options.source_id.is_empty() && s.id == options.source_id).or(item.sources.first())
+        if let Some(source) = item
+            .sources
+            .iter()
+            .find(|s| !options.source_id.is_empty() && s.id == options.source_id)
+            .or(item.sources.first())
         {
             self.resolve_smart_tracks(item, source, &mut options);
         }
