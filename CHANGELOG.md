@@ -1,9 +1,10 @@
 # Changelog
 
-Notable user-visible changes are recorded here. No public release has been
-published from this repository yet. The first preview targets version **0.1.0**.
+Notable user-visible changes are recorded here.
 
 ## Unreleased
+
+## 0.1.0 - 2026-12-29
 
 ### Added
 
