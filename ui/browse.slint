@@ -471,7 +471,7 @@ export component SettingsPage inherits Rectangle {
 
 export component OnboardingPage inherits Rectangle {
     VerticalLayout {
-        width: min(680px, root.width - 2 * Theme.margin);
+        width: min(720px, root.width - 2 * Theme.margin);
         height: self.preferred-height;
         x: (root.width - self.width) / 2;
         y: max(28px, (root.height - Theme.hints-height - self.height) / 2);
@@ -531,26 +531,37 @@ export component OnboardingPage inherits Rectangle {
         if State.onboarding.step == 2: Rectangle {
             border-radius: 12px;
             background: Theme.surface;
-            height: controls-grid.preferred-height + 28px;
-            controls-grid := VerticalLayout {
-                x: 20px;
-                y: 14px;
-                width: parent.width - 40px;
-                spacing: 10px;
+            height: 4 * 36px + 3 * 8px + 32px;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 8px;
                 for row in [0, 2, 4, 6]: HorizontalLayout {
-                    spacing: 24px;
-                    for col in [0, 1]: HorizontalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 10px;
-                        if row + col < State.onboarding-controls.length: VerticalLayout {
-                            alignment: center;
-                            KeyCap { text: State.onboarding-controls[row + col].key; }
-                        }
-                        if row + col < State.onboarding-controls.length: Label {
-                            horizontal-stretch: 1;
-                            text: State.onboarding-controls[row + col].label;
-                            font-size: 16px;
-                            font-weight: 500;
+                    height: 36px;
+                    spacing: 20px;
+                    for col in [0, 1]: Rectangle {
+                        width: (parent.width - 20px) / 2;
+                        height: 36px;
+                        if row + col < State.onboarding-controls.length: HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 72px;
+                                height: 100%;
+                                KeyCap {
+                                    x: 0;
+                                    y: (parent.height - self.height) / 2;
+                                    text: State.onboarding-controls[row + col].key;
+                                }
+                            }
+                            Label {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                text: State.onboarding-controls[row + col].label;
+                                font-size: 16px;
+                                font-weight: 500;
+                            }
                         }
                     }
                 }

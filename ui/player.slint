@@ -14,7 +14,7 @@ component SeekBar inherits Rectangle {
     for span in State.spans: Rectangle {
         x: root.width * span.start;
         y: 1px;
-        width: max(3px, root.width * (span.end - span.start));
+        width: max(3px, root.width * (span.end - span.start) - (span.end < 0.999 ? 2px : 0px));
         height: 4px;
         border-radius: 2px;
         background: white;
