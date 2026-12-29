@@ -44,6 +44,11 @@ pub fn install(prefix: &Path) -> Result<()> {
             copy(&entry.path(), &documents.join("docs").join(entry.file_name()))?;
         }
     }
+    for entry in fs::read_dir(root().join("assets/screenshots")).into_iter().flatten().flatten() {
+        if entry.path().extension().is_some_and(|extension| extension == "png") {
+            copy(&entry.path(), &documents.join("assets/screenshots").join(entry.file_name()))?;
+        }
+    }
     Ok(())
 }
 
