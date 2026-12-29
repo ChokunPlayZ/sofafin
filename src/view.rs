@@ -779,12 +779,8 @@ impl View {
         };
         self.controls.set(shell.controls().iter().map(control).collect());
         self.marks.set(shell.chapter_marks());
-        let span = |segment: &crate::playback::Segment| Span {
-            start: fraction(segment.start),
-            end: fraction(segment.end),
-            label: segment.kind.label().into(),
-        };
-        self.spans.set(if duration > 0.0 { app.segments().iter().map(span).collect() } else { Vec::new() });
+        let bar_width = (self.size.0 - 2.0 * MARGIN).max(1.0);
+        self.spans.set(layout_spans(app.segments(), duration, bar_width, |kind| kind.label().into()));
 
         let mut preview = Preview::default();
         if let Some(at) = ui.preview {
@@ -840,6 +836,66 @@ impl View {
 /// screens seen from a distance, times the user's preference.
 fn interface_scale(width: f32, height: f32, system: f32, preference: f32) -> f32 {
     system.max((width / 1280.0).min(height / 720.0)).max(0.25) * preference
+}
+
+/// Places segment labels above the seek bar so neighboring labels do not overlap.
+fn layout_spans(
+    segments: &[crate::playback::Segment],
+    duration: f64,
+    bar_width: f32,
+    label_of: impl Fn(crate::playback::SegmentKind) -> String,
+) -> Vec<Span> {
+    if duration <= 0.0 || bar_width <= 0.0 || segments.is_empty() {
+        return Vec::new();
+    }
+    const LABEL_GAP: f32 = 14.0;
+    let fraction = |seconds: f64| (seconds / duration).clamp(0.0, 1.0) as f32;
+    let mut spans: Vec<Span> = segments
+        .iter()
+        .map(|segment| Span {
+            start: fraction(segment.start),
+            end: fraction(segment.end),
+            label: label_of(segment.kind).into(),
+            label_x: 0.0,
+        })
+        .collect();
+    let widths: Vec<f32> = spans.iter().map(|span| (text_width(&span.label) * 0.95).ceil() + 4.0).collect();
+    let mut xs: Vec<f32> = spans
+        .iter()
+        .zip(&widths)
+        .map(|(span, &width)| (span.start * bar_width).clamp(0.0, (bar_width - width).max(0.0)))
+        .collect();
+
+    for i in 1..xs.len() {
+        xs[i] = xs[i].max(xs[i - 1] + widths[i - 1] + LABEL_GAP);
+    }
+    if let Some(last) = xs.len().checked_sub(1) {
+        xs[last] = xs[last].min((bar_width - widths[last]).max(0.0));
+        for i in (0..last).rev() {
+            xs[i] = xs[i].min(xs[i + 1] - widths[i] - LABEL_GAP);
+        }
+    }
+
+    if xs.first().is_some_and(|&first| first < 0.0) {
+        // Too many labels to fit on one line; keep only those that fit without colliding.
+        let mut cursor = 0.0f32;
+        for (i, span) in spans.iter_mut().enumerate() {
+            let ideal = (span.start * bar_width).clamp(0.0, (bar_width - widths[i]).max(0.0));
+            let placed = ideal.max(cursor);
+            if placed + widths[i] <= bar_width + 0.5 {
+                span.label_x = placed;
+                cursor = placed + widths[i] + LABEL_GAP;
+            } else {
+                span.label = SharedString::new();
+                span.label_x = ideal;
+            }
+        }
+    } else {
+        for (span, x) in spans.iter_mut().zip(xs) {
+            span.label_x = x;
+        }
+    }
+    spans
 }
 
 /// An estimate, for scrolling text whose layout is only known to the toolkit.
@@ -1063,5 +1119,31 @@ mod tests {
         assert!(fit_url(url, 831).contains("maxWidth=1280&"));
         assert!(fit_url(url, 1920).contains("maxWidth=1920&"));
         assert_eq!(fit_url("http://s/x?maxWidth=96&", 44), "http://s/x?maxWidth=96&");
+    }
+
+    #[test]
+    fn adjacent_timeline_markers_do_not_overlap() {
+        use crate::playback::{Segment, SegmentKind};
+        // Credits followed immediately by Preview near the end of a 24-minute episode.
+        let segments = [
+            Segment { start: 60.0, end: 150.0, kind: SegmentKind::Intro },
+            Segment { start: 1320.0, end: 1410.0, kind: SegmentKind::Outro },
+            Segment { start: 1410.0, end: 1445.0, kind: SegmentKind::Preview },
+        ];
+        let spans = layout_spans(&segments, 1445.0, 900.0, |k| k.label().into());
+        assert_eq!(spans.len(), 3);
+        for pair in spans.windows(2) {
+            let left_end = pair[0].label_x + (text_width(&pair[0].label) * 0.95).ceil() + 4.0;
+            assert!(left_end < pair[1].label_x, "labels overlap: {pair:?}");
+        }
+        assert!(spans[2].label_x + (text_width(&spans[2].label) * 0.95).ceil() <= 900.0);
+
+        // Very narrow bar hides crowded labels rather than overlapping them.
+        let tight = layout_spans(&segments, 1445.0, 120.0, |k| k.label().into());
+        let visible: Vec<&Span> = tight.iter().filter(|s| !s.label.is_empty()).collect();
+        for pair in visible.windows(2) {
+            let left_end = pair[0].label_x + (text_width(&pair[0].label) * 0.95).ceil() + 4.0;
+            assert!(left_end < pair[1].label_x, "tight labels overlap: {pair:?}");
+        }
     }
 }

@@ -13,24 +13,21 @@ component SeekBar inherits Rectangle {
 
     for span in State.spans: Rectangle {
         x: root.width * span.start;
+        y: 1px;
+        width: max(3px, root.width * (span.end - span.start));
+        height: 4px;
+        border-radius: 2px;
+        background: white;
+    }
+    for span in State.spans: Label {
+        visible: span.label != "";
+        x: min(span.label-x, max(0px, root.width - self.width));
         y: -20px;
-        width: root.width * (span.end - span.start);
-        height: 25px;
-        Label {
-            y: 0;
-            x: min(0px, root.width - parent.x - self.width);
-            text: span.label;
-            font-size: 15px;
-            font-weight: 600;
-            overflow: clip;
-            height: 20px;
-        }
-        Rectangle {
-            y: 21px;
-            height: 4px;
-            border-radius: 2px;
-            background: white;
-        }
+        text: span.label;
+        font-size: 15px;
+        font-weight: 600;
+        overflow: clip;
+        height: 20px;
     }
     Rectangle {
         height: root.thickness;
