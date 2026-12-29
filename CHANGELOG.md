@@ -4,6 +4,41 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-29
+
+### Added
+
+- Live **Stats for Nerds** playback overlay (toggle with `N` or via the player's Quality
+  menu) showing play method, codecs, resolution, pixel format, hardware decoder, live/container
+  FPS, bitrates, dropped frames, A/V sync, audio/subtitle tracks, and buffer/cache stats.
+- **Smart subtitle and audio track switching** across episodes: remembers non-default audio
+  and subtitle picks per series (including explicitly turning subtitles off) and matches them
+  on the next episode by language, title, flags, and codec, with a Settings toggle.
+- **Multi-language interface support** with English, Thai, Japanese, Chinese, Spanish,
+  French, German, and Korean, plus automatic system locale detection and live switching in
+  Settings.
+- **First-run onboarding flow** guiding new users through language selection, display &
+  playback defaults, and controller/keyboard bindings before sign-in.
+
+### Fixed
+
+- Prevented overlapping timeline segment labels (such as `Credits` and `Preview`) above the
+  seek bar.
+- Enabled `LB` / `RB` tab switching from title (episode/series/movie) and settings pages so
+  the top-bar bumper legend works everywhere it appears.
+- Converted HTML `<br>`, `<p>`, and common entities in Jellyfin overviews into proper line
+  breaks.
+- Kept seek previews updating during fast scrubbing by dropping stale queued trickplay
+  sheets, retrying preview errors quickly, and holding the last valid frame while loading.
+- Saved playback progress reliably to Jellyfin on pause, unpause, seek, stop, final-credits
+  skip, natural EOF, and `SIGTERM`/`SIGINT` exits (including Gamescope / Steam "Exit Game"),
+  and ordered Home refreshes strictly after `Sessions/Playing/Stopped`.
+
+### Validated
+
+- Tested on CachyOS Linux in gamescope with all features working. Physical Steam Deck
+  (SteamOS) validation remains pending.
+
 ## 0.1.0 - 2026-12-29
 
 ### Added
