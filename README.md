@@ -6,19 +6,22 @@ A native, controller-first Jellyfin client for Linux, designed for Steam Deck an
 gamescope. Browse movies and shows, resume watching, and play video through
 embedded libmpv. Written in Rust with a Slint interface; it runs without a browser.
 
-**Status: early preview, targeting 0.1.0.** The application was recently rewritten
-in Rust, and that version has not been validated on a Steam Deck or in gamescope yet.
+**Status: early preview, targeting 0.1.0.** Validated on CachyOS Linux in gamescope
+with all features working; physical Steam Deck (SteamOS) validation is still pending.
 No Flatpak, AppImage, or bundled binary is provided.
 See [known limitations](docs/README.md#support-and-limitations) before installing.
 
 ## Features
 
-- Server sign-in, optional remembered sessions, profile images, and sign-out.
+- First-run onboarding, multi-language interface (English, Thai, Japanese, Chinese,
+  Spanish, French, German, Korean, plus automatic system detection), and optional
+  remembered sessions, profile images, and sign-out.
 - Home shelves, a tab for every library, live search, filters, sorting, and an A–Z index.
 - Movie, series, and episode pages with artwork, cast, chapters, favorites, watched
   status, and optional theme songs.
 - Direct play or Jellyfin HLS transcoding; quality, audio, subtitle, and version
-  selection; resume, seek previews, trickplay, chapter markers, and skip segments.
+  selection; smart audio and subtitle track matching across episodes; live Stats for
+  Nerds overlay; resume, seek previews, trickplay, chapter markers, and skip segments.
 - Automatic next episodes, with prebuffering once the current episode is fully cached.
 - Gamepad, keyboard, and pointer navigation, and an interface that scales from a
   handheld to a television.
@@ -65,6 +68,7 @@ Steam Input template, and use `--fullscreen`. See [Steam Deck setup](docs/instal
 | LB / RB | Page Up / Page Down | Cycle Home and library tabs |
 | Menu / Start | F1 | Settings |
 | View / Back | I | Media info during playback |
+| — | N | Toggle Stats for Nerds during playback |
 | — | F11 | Toggle fullscreen |
 
 See the [user guide](docs/usage.md) for player focus, seek confirmation, autoplay,

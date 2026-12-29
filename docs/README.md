@@ -28,8 +28,8 @@ The current target is Linux movie and TV playback with OpenGL.
 The application identifies itself as `Sofafin`, its executable is `sofafin`, and
 its desktop ID is `moe.ckl.sofafin`. Older source history uses `JF-Gamescope`.
 
-- The Rust version has not been validated in gamescope, on a Steam Deck, or on other
-  Linux hardware yet. The Qt version that preceded it was tested on CachyOS Deckify.
+- The Rust version has been validated on CachyOS Linux in gamescope with all features
+  working. Validation on SteamOS on a physical Steam Deck is still pending.
 - Automated tests draw the interface in software and decode without video output; they
   do not validate the OpenGL video surface or audio output.
 - CI builds and tests on Debian 13; it does not establish compatibility with every
@@ -45,5 +45,7 @@ its desktop ID is `moe.ckl.sofafin`. Older source history uses `JF-Gamescope`.
 - Persistent playback queues, Live TV, music screens, and playlists are deferred.
   Downloads/offline viewing are outside the current scope.
 
-The interface is currently English. See [BACKLOG.md](../BACKLOG.md) for product
-direction and [testing](testing.md#hardware-release-checks) for outstanding checks.
+The interface supports English, Thai, Japanese, Chinese, Spanish, French, German,
+and Korean (with automatic system locale detection). See [BACKLOG.md](../BACKLOG.md)
+for product direction and [testing](testing.md#hardware-release-checks) for
+outstanding checks.
