@@ -4,6 +4,25 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-30
+
+### Added
+
+- **Markdown release notes** in the update popup: headings, bold/italic text, inline code,
+  clickable links, nested and ordered lists, blockquotes, fenced code blocks, and dividers now
+  render cleanly instead of raw Markdown, with `LB` / `RB` (`PageUp` / `PageDown`) scrolling.
+- **Stop and mark watched** option in the playback stop prompt when exiting during an `Outro`
+  or `Preview` segment, localized in all 8 languages.
+
+### Fixed
+
+- Fixed self-update restart failing on Linux and gamescope (`No such file or directory`) by
+  resolving the replaced binary path without `/proc/self/exe`'s `(deleted)` suffix and using
+  in-place `exec` after closing the window so the gamescope/Steam session PID stays alive.
+- Removed episodes immediately from **Continue watching** when marked watched (and refreshed
+  Home's **Continue watching** and **Up next** shelves in order after `PlayedItems`).
+- Aligned the onboarding controls grid and seekbar segment labels.
+
 ## 0.2.0 - 2026-12-29
 
 ### Added
