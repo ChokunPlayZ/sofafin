@@ -7,6 +7,7 @@ use sofafin::images::Images;
 use sofafin::sdl::Gamepad;
 use sofafin::settings::Settings;
 use sofafin::shell::Shell;
+use sofafin::steam;
 use sofafin::ui::MainWindow;
 use sofafin::update::{self, Updater};
 use std::path::PathBuf;
@@ -82,6 +83,9 @@ fn run(options: &Options) -> Result<(), String> {
     let app = App::new(window.clone_strong(), Shell::new(controller), Images::new(), Gamepad::open());
     app.borrow_mut().attach_video(core);
     app.borrow_mut().enable_updater(Updater::new());
+    if let Some(info) = steam::detect() {
+        app.borrow_mut().enable_steam(info);
+    }
     app.borrow_mut().shell.app.start();
     if auto_update {
         app.borrow_mut().check_updates(false);

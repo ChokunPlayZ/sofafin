@@ -132,6 +132,9 @@ impl Settings {
     pub fn skipped_update(&self) -> &str {
         self.get("skippedUpdateVersion")
     }
+    pub fn steam_prompt_dismissed(&self) -> bool {
+        matches!(self.get("steamPromptDismissed"), "true" | "1")
+    }
 
     pub fn set_fullscreen(&mut self, on: bool) {
         self.put("fullscreen", &on.to_string());
@@ -163,6 +166,9 @@ impl Settings {
     }
     pub fn set_skipped_update(&mut self, version: &str) {
         self.put("skippedUpdateVersion", version);
+    }
+    pub fn set_steam_prompt_dismissed(&mut self, dismissed: bool) {
+        self.put("steamPromptDismissed", &dismissed.to_string());
     }
 }
 

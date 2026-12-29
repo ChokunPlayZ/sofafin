@@ -723,6 +723,7 @@ impl View {
             Dialog::Sort => 340.0,
             Dialog::Options | Dialog::Info => 620.0,
             Dialog::Update => 580.0,
+            Dialog::SteamPrompt => 540.0,
             _ => 460.0,
         });
         self.menu.set(shell.menu_items());

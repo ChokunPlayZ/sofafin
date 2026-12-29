@@ -4403,6 +4403,7 @@ name = "sofafin"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "crc32fast",
  "flate2",
  "getrandom 0.3.4",
  "glow 0.17.0",
@@ -4411,6 +4412,7 @@ dependencies = [
  "open",
  "percent-encoding",
  "raw-window-handle",
+ "resvg",
  "serde_json",
  "sha2",
  "slint",

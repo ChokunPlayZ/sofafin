@@ -924,3 +924,59 @@ fn updates_prompt_skip_install_and_restart() {
     stage.press(Key::Accept);
     assert_eq!(stage.shell.effects(), [Effect::Restart]);
 }
+
+#[test]
+fn steam_prompt_respects_dont_show_again_and_triggers_install() {
+    let mut stage = Stage::with_settings(
+        |request| FakeNetwork::json(respond(request)),
+        |settings| {
+            settings.put("accessToken", "token");
+            settings.put("userId", "user");
+        },
+    );
+    stage.shell.configure_steam(true, false);
+    stage.shell.app.start();
+    stage.run(0.2);
+
+    // Home loaded with Steam detected -> prompts to add to Steam.
+    assert_eq!(stage.shell.screen(), Screen::Home);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::SteamPrompt));
+    assert!(!stage.shell.media_artwork_urls().is_empty());
+
+    // Choosing "Don't show again" persists preference and closes the dialog.
+    stage.keys(&[Key::Down, Key::Down, Key::Accept]);
+    assert_eq!(stage.shell.dialog(), None);
+    assert!(stage.shell.app.settings.steam_prompt_dismissed());
+
+    // Even if user dismissed the prompt, Settings still offers Add to Steam.
+    stage.press(Key::Settings);
+    let steam_row = stage.shell.settings().iter().position(|&s| s == Setting::Steam).unwrap();
+    stage.shell.focus = at(Zone::Settings, 0, steam_row);
+    stage.press(Key::Accept);
+    assert_eq!(stage.shell.effects(), [Effect::InstallSteam]);
+    assert!(stage.shell.steam_installing);
+
+    stage.shell.steam_finished(Ok("Added to Steam.".into()));
+    assert!(!stage.shell.steam_installing);
+    assert!(stage.shell.steam_installed);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::Message));
+}
+
+#[test]
+fn steam_prompt_is_skipped_when_dismissed_or_already_installed() {
+    for (dismissed, installed) in [(true, false), (false, true)] {
+        let mut stage = Stage::with_settings(
+            |request| FakeNetwork::json(respond(request)),
+            |settings| {
+                settings.put("accessToken", "token");
+                settings.put("userId", "user");
+                settings.set_steam_prompt_dismissed(dismissed);
+            },
+        );
+        stage.shell.configure_steam(true, installed);
+        stage.shell.app.start();
+        stage.run(0.2);
+        assert_eq!(stage.shell.screen(), Screen::Home);
+        assert_eq!(stage.shell.dialog(), None);
+    }
+}

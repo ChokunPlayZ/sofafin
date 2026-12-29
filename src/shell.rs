@@ -68,6 +68,7 @@ pub enum Effect {
     },
     InstallUpdate,
     Restart,
+    InstallSteam,
 }
 
 /// Text fields, in the order they are focused.
@@ -96,6 +97,7 @@ pub enum Dialog {
     },
     Update,
     UpdateReady,
+    SteamPrompt,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,6 +185,7 @@ pub enum Setting {
     Volume,
     AutoUpdate,
     CheckUpdates,
+    Steam,
     Account,
     SignOut,
     Exit,
@@ -230,6 +233,11 @@ pub struct Shell {
     pub update_progress: UpdateProgress,
     pending_update_dialog: bool,
     pending_update_ready: bool,
+    pub steam_available: bool,
+    pub steam_installed: bool,
+    pub steam_installing: bool,
+    steam_prompted: bool,
+    pending_steam_prompt: bool,
 }
 
 impl Shell {
@@ -261,6 +269,11 @@ impl Shell {
             update_progress: UpdateProgress::Idle,
             pending_update_dialog: false,
             pending_update_ready: false,
+            steam_available: false,
+            steam_installed: false,
+            steam_installing: false,
+            steam_prompted: false,
+            pending_steam_prompt: false,
         };
         shell.settle();
         shell
@@ -339,6 +352,9 @@ impl Shell {
             } else if self.pending_update_dialog && self.update_offer.is_some() {
                 self.pending_update_dialog = false;
                 self.open_dialog(Dialog::Update);
+            } else if self.pending_steam_prompt {
+                self.pending_steam_prompt = false;
+                self.open_dialog(Dialog::SteamPrompt);
             }
         }
         if let Some(popup) = self.popups.last() {
@@ -511,6 +527,16 @@ impl Shell {
         if std::mem::take(&mut self.awaiting_content) && matches!(self.screen, Screen::Home | Screen::Library) {
             self.library_focus = Focus::new(Zone::Grid, 0, 0);
             self.focus_content();
+        }
+        if self.screen == Screen::Home
+            && self.steam_available
+            && !self.steam_installed
+            && !self.steam_prompted
+            && !self.app.settings.steam_prompt_dismissed()
+        {
+            self.steam_prompted = true;
+            self.pending_steam_prompt = true;
+            self.settle();
         }
     }
 
@@ -1255,6 +1281,9 @@ impl Shell {
     pub fn settings(&self) -> Vec<Setting> {
         use Setting::*;
         let mut settings = vec![Scale, Fullscreen, Mode, Limit, Hardware, Themes, Volume, AutoUpdate, CheckUpdates];
+        if self.steam_available {
+            settings.push(Steam);
+        }
         if self.app.signed_in() {
             settings.extend([Account, SignOut]);
         }
@@ -1346,6 +1375,16 @@ impl Shell {
                 };
                 action(&label, &detail)
             }
+            Setting::Steam => {
+                let label = if self.steam_installing {
+                    "Adding to Steam…"
+                } else if self.steam_installed {
+                    "Update Steam shortcut"
+                } else {
+                    "Add to Steam"
+                };
+                action(label, "Adds non-Steam shortcut, media grid background, and icon")
+            }
             Setting::Account => MenuItem {
                 label: self.app.username().into(),
                 detail: format!("Signed in to {}", s.get("server")).into(),
@@ -1430,6 +1469,7 @@ impl Shell {
         let Some(setting) = self.settings().get(index).copied() else { return };
         match setting {
             Setting::CheckUpdates => self.request_update_action(),
+            Setting::Steam => self.request_steam_install(),
             Setting::SignOut => self.open_dialog(Dialog::SignOut),
             Setting::Exit => self.open_dialog(Dialog::Exit),
             Setting::Account | Setting::Volume => {}
@@ -1506,6 +1546,11 @@ impl Shell {
                 };
                 (format!("Sofafin {version} installed"), "Restart Sofafin to switch to the new version.".into())
             }
+            Dialog::SteamPrompt => (
+                "Add Sofafin to Steam?".into(),
+                "Steam was detected on this device. Add Sofafin as a non-Steam game with your media grid background and icon?"
+                    .into(),
+            ),
         }
     }
 
@@ -1526,6 +1571,7 @@ impl Shell {
             Dialog::Stop { .. } => vec![action("Keep playing"), action("Stop")],
             Dialog::Update => vec![action("Install update"), action("Later"), action("Skip this version")],
             Dialog::UpdateReady => vec![action("Restart now"), action("Later")],
+            Dialog::SteamPrompt => vec![action("Add to Steam"), action("Not now"), action("Don't show again")],
             Dialog::Sort => SORTS.iter().map(|&sort| option(sort.into(), sort == self.app.sort())).collect(),
             Dialog::Quality => {
                 let current = self.app.options().quality;
@@ -1693,8 +1739,57 @@ impl Shell {
                 }
             }
             (Dialog::UpdateReady, 0) => self.effects.push(Effect::Restart),
+            (Dialog::SteamPrompt, 0) => self.request_steam_install(),
+            (Dialog::SteamPrompt, 2) => self.app.settings.set_steam_prompt_dismissed(true),
             _ => {}
         }
+    }
+
+    pub fn configure_steam(&mut self, available: bool, installed: bool) {
+        self.steam_available = available;
+        self.steam_installed = installed;
+    }
+
+    fn request_steam_install(&mut self) {
+        if self.steam_installing {
+            return;
+        }
+        self.steam_installing = true;
+        self.effects.push(Effect::InstallSteam);
+    }
+
+    pub fn steam_finished(&mut self, result: Result<String, String>) {
+        self.steam_installing = false;
+        match result {
+            Ok(message) => {
+                self.steam_installed = true;
+                self.app.notify(&message);
+            }
+            Err(error) => self.app.notify(&error),
+        }
+        self.settle();
+    }
+
+    /// Collects artwork URLs from the user's loaded media items for the Steam grid background,
+    /// preferring portrait posters first and falling back to wide stills/backdrops.
+    pub fn media_artwork_urls(&self) -> Vec<String> {
+        let mut portrait = Vec::new();
+        let mut other = Vec::new();
+        for shelf in self.app.shelves() {
+            for item in &shelf.items {
+                if !item.poster.url.is_empty() {
+                    if item.image_aspect < 1.0 {
+                        portrait.push(item.poster.url.clone());
+                    } else {
+                        other.push(item.poster.url.clone());
+                    }
+                } else if !item.backdrop.url.is_empty() {
+                    other.push(item.backdrop.url.clone());
+                }
+            }
+        }
+        portrait.extend(other);
+        portrait
     }
 
     fn request_update_action(&mut self) {

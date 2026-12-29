@@ -12,6 +12,7 @@ use crate::mpv::{Player, api::Core};
 use crate::sdl::Gamepad;
 use crate::settings::Settings;
 use crate::shell::{Effect, Key, Screen, Shell, UpdateOffer};
+use crate::steam::{SteamInfo, SteamInstaller};
 use crate::ui::{MainWindow, State};
 use crate::update::{self, Release, UpdateEvent, Updater};
 use crate::view::{self, View};
@@ -60,6 +61,8 @@ pub struct App {
     updated: f64,
     updater: Option<Updater>,
     pending_release: Option<Release>,
+    steam: Option<SteamInfo>,
+    steam_installer: SteamInstaller,
 }
 
 impl App {
@@ -77,6 +80,8 @@ impl App {
             updated: 0.0,
             updater: None,
             pending_release: None,
+            steam: None,
+            steam_installer: SteamInstaller::new(),
         }));
         let state = window.global::<State>();
         macro_rules! on {
@@ -142,6 +147,12 @@ impl App {
         self.updater = Some(updater);
     }
 
+    pub fn enable_steam(&mut self, info: SteamInfo) {
+        let installed = info.installed || info.running_under_steam;
+        self.shell.configure_steam(true, installed);
+        self.steam = Some(info);
+    }
+
     pub fn check_updates(&mut self, manual: bool) {
         if let Some(updater) = &mut self.updater {
             updater.check(manual);
@@ -173,11 +184,19 @@ impl App {
         }
     }
 
+    fn poll_steam(&mut self) {
+        while let Some(result) = self.steam_installer.poll() {
+            self.dirty = true;
+            self.shell.steam_finished(result);
+        }
+    }
+
     /// Advances everything. `now` is in seconds and never goes back.
     pub fn tick(&mut self, now: f64) {
         self.now = now;
         self.poll_gamepad();
         self.poll_updater();
+        self.poll_steam();
         match self.video.get() {
             Video::Created => {
                 self.video.set(Video::Ready);
@@ -215,6 +234,13 @@ impl App {
                         Err(error) => self.shell.app.notify(&error),
                     }
                 }
+                Effect::InstallSteam => match self.steam.clone() {
+                    Some(info) => {
+                        let urls = self.shell.media_artwork_urls();
+                        self.steam_installer.install(info, urls);
+                    }
+                    None => self.shell.steam_finished(Err("Steam was not found on this device.".into())),
+                },
             }
         }
         let player = &self.shell.app.player;
