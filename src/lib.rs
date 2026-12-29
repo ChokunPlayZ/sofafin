@@ -17,6 +17,7 @@ pub mod player_ui;
 pub mod sdl;
 pub mod settings;
 pub mod shell;
+pub mod update;
 pub mod view;
 
 /// Generated from `ui/*.slint`.

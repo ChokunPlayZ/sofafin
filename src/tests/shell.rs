@@ -890,3 +890,37 @@ fn media_info_is_available_before_playing() {
     stage.press(Key::Back);
     assert_eq!(stage.shell.dialog(), Some(Dialog::Options));
 }
+
+#[test]
+fn updates_prompt_skip_install_and_restart() {
+    use crate::shell::{UpdateOffer, UpdateProgress};
+
+    let mut stage = Stage::home();
+    // Automatic check finds a release and opens the update dialog.
+    let offer = UpdateOffer { version: "0.2.0".into(), notes: "New features.".into() };
+    stage.shell.update_checked(false, Some(offer.clone()), None);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::Update));
+    assert!(stage.shell.dialog_text().0.contains("0.2.0"));
+    assert!(stage.shell.dialog_text().1.contains("New features."));
+
+    // Choosing "Skip this version" saves it and suppresses future automatic prompts for that version.
+    stage.keys(&[Key::Down, Key::Down, Key::Accept]);
+    assert_eq!(stage.shell.dialog(), None);
+    assert_eq!(stage.shell.app.settings.skipped_update(), "0.2.0");
+    stage.shell.update_checked(false, Some(offer.clone()), None);
+    assert_eq!(stage.shell.dialog(), None);
+
+    // Manual check still surfaces the skipped release.
+    stage.shell.update_checked(true, Some(offer), None);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::Update));
+    // Choosing "Install update" emits InstallUpdate and marks progress.
+    stage.press(Key::Accept);
+    assert_eq!(stage.shell.effects(), [Effect::InstallUpdate]);
+    assert_eq!(stage.shell.update_progress, UpdateProgress::Downloading("0.2.0".into()));
+
+    // Once installed, prompts to restart.
+    stage.shell.update_installed("0.2.0".into(), None);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::UpdateReady));
+    stage.press(Key::Accept);
+    assert_eq!(stage.shell.effects(), [Effect::Restart]);
+}

@@ -11,8 +11,9 @@ use crate::mpv::render::{Display, Renderer};
 use crate::mpv::{Player, api::Core};
 use crate::sdl::Gamepad;
 use crate::settings::Settings;
-use crate::shell::{Effect, Key, Screen, Shell};
+use crate::shell::{Effect, Key, Screen, Shell, UpdateOffer};
 use crate::ui::{MainWindow, State};
+use crate::update::{self, Release, UpdateEvent, Updater};
 use crate::view::{self, View};
 use slint::{BorrowedOpenGLTextureBuilder, ComponentHandle, GraphicsAPI, Image, RenderingState};
 use std::cell::{Cell, RefCell};
@@ -57,6 +58,8 @@ pub struct App {
     /// State changed since the window was last updated.
     dirty: bool,
     updated: f64,
+    updater: Option<Updater>,
+    pending_release: Option<Release>,
 }
 
 impl App {
@@ -72,6 +75,8 @@ impl App {
             now: 0.0,
             dirty: true,
             updated: 0.0,
+            updater: None,
+            pending_release: None,
         }));
         let state = window.global::<State>();
         macro_rules! on {
@@ -133,10 +138,46 @@ impl App {
         }
     }
 
+    pub fn enable_updater(&mut self, updater: Updater) {
+        self.updater = Some(updater);
+    }
+
+    pub fn check_updates(&mut self, manual: bool) {
+        if let Some(updater) = &mut self.updater {
+            updater.check(manual);
+        }
+    }
+
+    fn poll_updater(&mut self) {
+        let Some(updater) = &mut self.updater else { return };
+        while let Some(event) = updater.poll() {
+            self.dirty = true;
+            match event {
+                UpdateEvent::Checked { manual, result } => match result {
+                    Ok(Some(release)) => {
+                        let offer = UpdateOffer { version: release.version.to_string(), notes: release.notes.clone() };
+                        self.pending_release = Some(release);
+                        self.shell.update_checked(manual, Some(offer), None);
+                    }
+                    Ok(None) => {
+                        self.pending_release = None;
+                        self.shell.update_checked(manual, None, None);
+                    }
+                    Err(error) => self.shell.update_checked(manual, None, Some(error)),
+                },
+                UpdateEvent::Installed { version, result } => match result {
+                    Ok(()) => self.shell.update_installed(version, None),
+                    Err(error) => self.shell.update_installed(version, Some(error)),
+                },
+            }
+        }
+    }
+
     /// Advances everything. `now` is in seconds and never goes back.
     pub fn tick(&mut self, now: f64) {
         self.now = now;
         self.poll_gamepad();
+        self.poll_updater();
         match self.video.get() {
             Video::Created => {
                 self.video.set(Video::Ready);
@@ -153,6 +194,27 @@ impl App {
                 }
                 Effect::SetFullscreen(on) => self.view.window().window().set_fullscreen(on),
                 Effect::OpenKeyboard => self.view.locate_field(),
+                Effect::CheckUpdates { manual } => match &mut self.updater {
+                    Some(updater) => updater.check(manual),
+                    None => self.shell.update_checked(
+                        manual,
+                        None,
+                        Some("Updates are not available in this session.".into()),
+                    ),
+                },
+                Effect::InstallUpdate => match (&mut self.updater, self.pending_release.clone()) {
+                    (Some(updater), Some(release)) => updater.install(release),
+                    _ => self.shell.update_installed(String::new(), Some("No update is ready to install.".into())),
+                },
+                Effect::Restart => {
+                    self.shell.app.shut_down();
+                    match update::restart_current_process() {
+                        Ok(()) => {
+                            let _ = slint::quit_event_loop();
+                        }
+                        Err(error) => self.shell.app.notify(&error),
+                    }
+                }
             }
         }
         let player = &self.shell.app.player;

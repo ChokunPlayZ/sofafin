@@ -8,6 +8,7 @@ use sofafin::sdl::Gamepad;
 use sofafin::settings::Settings;
 use sofafin::shell::Shell;
 use sofafin::ui::MainWindow;
+use sofafin::update::{self, Updater};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -71,14 +72,20 @@ fn usage(error: &str) -> ExitCode {
 
 fn run(options: &Options) -> Result<(), String> {
     let _ = slint::set_xdg_app_id("moe.ckl.sofafin");
+    update::cleanup_old_binary();
     let settings = Settings::open();
+    let auto_update = settings.auto_update();
     let fullscreen = options.fullscreen.unwrap_or(settings.fullscreen());
     let (controller, core) = app::controller(settings, &[])?;
     let window = MainWindow::new().map_err(|error| error.to_string())?;
     window.window().set_fullscreen(fullscreen);
     let app = App::new(window.clone_strong(), Shell::new(controller), Images::new(), Gamepad::open());
     app.borrow_mut().attach_video(core);
+    app.borrow_mut().enable_updater(Updater::new());
     app.borrow_mut().shell.app.start();
+    if auto_update {
+        app.borrow_mut().check_updates(false);
+    }
 
     let started = Instant::now();
     let timer = slint::Timer::default();

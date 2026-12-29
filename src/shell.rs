@@ -63,6 +63,11 @@ pub enum Effect {
     SetFullscreen(bool),
     /// Show Steam's on-screen keyboard for the focused field.
     OpenKeyboard,
+    CheckUpdates {
+        manual: bool,
+    },
+    InstallUpdate,
+    Restart,
 }
 
 /// Text fields, in the order they are focused.
@@ -89,6 +94,23 @@ pub enum Dialog {
     Stop {
         resume: bool,
     },
+    Update,
+    UpdateReady,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateOffer {
+    pub version: String,
+    pub notes: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UpdateProgress {
+    #[default]
+    Idle,
+    Checking,
+    Downloading(String),
+    Ready(String),
 }
 
 #[derive(Clone, Debug)]
@@ -159,6 +181,8 @@ pub enum Setting {
     Hardware,
     Themes,
     Volume,
+    AutoUpdate,
+    CheckUpdates,
     Account,
     SignOut,
     Exit,
@@ -202,6 +226,10 @@ pub struct Shell {
     /// When to search for what has been typed.
     search_due: Option<f64>,
     effects: Vec<Effect>,
+    pub update_offer: Option<UpdateOffer>,
+    pub update_progress: UpdateProgress,
+    pending_update_dialog: bool,
+    pending_update_ready: bool,
 }
 
 impl Shell {
@@ -229,6 +257,10 @@ impl Shell {
             awaiting_content: true,
             search_due: None,
             effects: Vec::new(),
+            update_offer: None,
+            update_progress: UpdateProgress::Idle,
+            pending_update_dialog: false,
+            pending_update_ready: false,
         };
         shell.settle();
         shell
@@ -299,6 +331,15 @@ impl Shell {
         }
         if !self.app.message().is_empty() && !self.popups.iter().any(|popup| popup.dialog == Dialog::Message) {
             self.open_dialog(Dialog::Message);
+        }
+        if self.popups.is_empty() && !matches!(self.screen, Screen::Player | Screen::Connecting) {
+            if self.pending_update_ready {
+                self.pending_update_ready = false;
+                self.open_dialog(Dialog::UpdateReady);
+            } else if self.pending_update_dialog && self.update_offer.is_some() {
+                self.pending_update_dialog = false;
+                self.open_dialog(Dialog::Update);
+            }
         }
         if let Some(popup) = self.popups.last() {
             let last = self.menu_items().len().saturating_sub(1);
@@ -1213,7 +1254,7 @@ impl Shell {
 
     pub fn settings(&self) -> Vec<Setting> {
         use Setting::*;
-        let mut settings = vec![Scale, Fullscreen, Mode, Limit, Hardware, Themes, Volume];
+        let mut settings = vec![Scale, Fullscreen, Mode, Limit, Hardware, Themes, Volume, AutoUpdate, CheckUpdates];
         if self.app.signed_in() {
             settings.extend([Account, SignOut]);
         }
@@ -1281,6 +1322,30 @@ impl Shell {
                 enabled: s.theme_songs(),
                 ..MenuItem::default()
             },
+            Setting::AutoUpdate => {
+                toggle("Automatic updates", "Check GitHub for new releases on startup", s.auto_update())
+            }
+            Setting::CheckUpdates => {
+                let (label, detail) = match &self.update_progress {
+                    UpdateProgress::Checking => {
+                        ("Checking for updates…".into(), format!("Current version {}", env!("CARGO_PKG_VERSION")))
+                    }
+                    UpdateProgress::Downloading(version) => {
+                        (format!("Installing Sofafin {version}…"), "Downloading and verifying from GitHub".into())
+                    }
+                    UpdateProgress::Ready(version) => {
+                        (format!("Restart to update to {version}"), "Update downloaded and verified".into())
+                    }
+                    UpdateProgress::Idle => match &self.update_offer {
+                        Some(offer) => (
+                            format!("Update to Sofafin {}", offer.version),
+                            format!("Installed version {}", env!("CARGO_PKG_VERSION")),
+                        ),
+                        None => ("Check for updates".into(), format!("Version {}", env!("CARGO_PKG_VERSION"))),
+                    },
+                };
+                action(&label, &detail)
+            }
             Setting::Account => MenuItem {
                 label: self.app.username().into(),
                 detail: format!("Signed in to {}", s.get("server")).into(),
@@ -1338,6 +1403,10 @@ impl Shell {
                 let volume = settings.theme_song_volume() + 5 * delta as i64;
                 settings.set_theme_song_volume(volume);
             }
+            Setting::AutoUpdate => {
+                let on = !settings.auto_update();
+                settings.set_auto_update(on);
+            }
             _ => {}
         }
         self.app.settings_changed();
@@ -1360,6 +1429,7 @@ impl Shell {
     fn accept_setting(&mut self, index: usize) {
         let Some(setting) = self.settings().get(index).copied() else { return };
         match setting {
+            Setting::CheckUpdates => self.request_update_action(),
             Setting::SignOut => self.open_dialog(Dialog::SignOut),
             Setting::Exit => self.open_dialog(Dialog::Exit),
             Setting::Account | Setting::Volume => {}
@@ -1417,6 +1487,25 @@ impl Shell {
                 ("Media info".into(), format!("{method}\n{info}\n\n{tracks}"))
             }
             Dialog::Stop { .. } => ("Stop playing?".into(), "Your place is saved.".into()),
+            Dialog::Update => {
+                let Some(offer) = &self.update_offer else { return Default::default() };
+                let notes = if offer.notes.is_empty() {
+                    "A new release is ready to download from GitHub.".to_string()
+                } else {
+                    offer.notes.clone()
+                };
+                (
+                    format!("Sofafin {} is available", offer.version),
+                    format!("Installed version: {}\n\n{notes}", env!("CARGO_PKG_VERSION")),
+                )
+            }
+            Dialog::UpdateReady => {
+                let version = match &self.update_progress {
+                    UpdateProgress::Ready(version) => version.as_str(),
+                    _ => "",
+                };
+                (format!("Sofafin {version} installed"), "Restart Sofafin to switch to the new version.".into())
+            }
         }
     }
 
@@ -1435,6 +1524,8 @@ impl Shell {
             Dialog::Exit => vec![action("Cancel"), action("Exit")],
             Dialog::SignOut => vec![action("Cancel"), action("Sign out")],
             Dialog::Stop { .. } => vec![action("Keep playing"), action("Stop")],
+            Dialog::Update => vec![action("Install update"), action("Later"), action("Skip this version")],
+            Dialog::UpdateReady => vec![action("Restart now"), action("Later")],
             Dialog::Sort => SORTS.iter().map(|&sort| option(sort.into(), sort == self.app.sort())).collect(),
             Dialog::Quality => {
                 let current = self.app.options().quality;
@@ -1590,8 +1681,72 @@ impl Shell {
             (Dialog::Subtitles, _) if tracks != Some(self.app.options().subtitle) => {
                 self.app.set_subtitle(tracks.unwrap_or(OFF));
             }
+            (Dialog::Update, 0) => {
+                if let Some(offer) = &self.update_offer {
+                    self.update_progress = UpdateProgress::Downloading(offer.version.clone());
+                    self.effects.push(Effect::InstallUpdate);
+                }
+            }
+            (Dialog::Update, 2) => {
+                if let Some(offer) = &self.update_offer {
+                    self.app.settings.set_skipped_update(&offer.version);
+                }
+            }
+            (Dialog::UpdateReady, 0) => self.effects.push(Effect::Restart),
             _ => {}
         }
+    }
+
+    fn request_update_action(&mut self) {
+        match &self.update_progress {
+            UpdateProgress::Checking | UpdateProgress::Downloading(_) => {}
+            UpdateProgress::Ready(_) => self.open_dialog(Dialog::UpdateReady),
+            UpdateProgress::Idle if self.update_offer.is_some() => self.open_dialog(Dialog::Update),
+            UpdateProgress::Idle => {
+                self.update_progress = UpdateProgress::Checking;
+                self.effects.push(Effect::CheckUpdates { manual: true });
+            }
+        }
+    }
+
+    pub fn update_checked(&mut self, manual: bool, offer: Option<UpdateOffer>, error: Option<String>) {
+        if matches!(self.update_progress, UpdateProgress::Checking) {
+            self.update_progress = UpdateProgress::Idle;
+        }
+        if let Some(error) = error {
+            if manual {
+                self.app.notify(&error);
+            }
+            self.settle();
+            return;
+        }
+        match offer {
+            Some(offer) => {
+                let skipped = !manual && self.app.settings.skipped_update() == offer.version;
+                self.update_offer = Some(offer);
+                if !skipped {
+                    self.pending_update_dialog = true;
+                }
+            }
+            None => {
+                self.update_offer = None;
+                if manual {
+                    self.app.notify(&format!("Sofafin {} is up to date.", env!("CARGO_PKG_VERSION")));
+                }
+            }
+        }
+        self.settle();
+    }
+
+    pub fn update_installed(&mut self, version: String, error: Option<String>) {
+        if let Some(error) = error {
+            self.update_progress = UpdateProgress::Idle;
+            self.app.notify(&error);
+        } else {
+            self.update_progress = UpdateProgress::Ready(version);
+            self.pending_update_ready = true;
+        }
+        self.settle();
     }
 
     /// Chapters of the playing title as fractions of its length.

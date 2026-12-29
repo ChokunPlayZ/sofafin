@@ -126,6 +126,12 @@ impl Settings {
         let mode = self.get("playbackMode");
         if PLAYBACK_MODES.contains(&mode) { mode } else { "auto" }
     }
+    pub fn auto_update(&self) -> bool {
+        self.flag("autoUpdate")
+    }
+    pub fn skipped_update(&self) -> &str {
+        self.get("skippedUpdateVersion")
+    }
 
     pub fn set_fullscreen(&mut self, on: bool) {
         self.put("fullscreen", &on.to_string());
@@ -151,6 +157,12 @@ impl Settings {
         if PLAYBACK_MODES.contains(&mode) {
             self.put("playbackMode", mode);
         }
+    }
+    pub fn set_auto_update(&mut self, on: bool) {
+        self.put("autoUpdate", &on.to_string());
+    }
+    pub fn set_skipped_update(&mut self, version: &str) {
+        self.put("skippedUpdateVersion", version);
     }
 }
 

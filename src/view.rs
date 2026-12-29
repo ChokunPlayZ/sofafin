@@ -722,6 +722,7 @@ impl View {
         state.set_menu_width(match popup.dialog {
             Dialog::Sort => 340.0,
             Dialog::Options | Dialog::Info => 620.0,
+            Dialog::Update => 580.0,
             _ => 460.0,
         });
         self.menu.set(shell.menu_items());
