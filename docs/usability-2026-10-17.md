@@ -1,5 +1,8 @@
 # Usability validation — 17 October 2026
 
+> Historical: this report describes the Qt version that preceded the Rust rewrite.
+> The commands and components it names no longer exist.
+
 Tested against the supplied Jellyfin server with the disposable testing account. Credentials were supplied through the process environment and are absent from the source and report. Each native run used isolated settings. Favorite changes were restored; playback reporting updated the test account's watch progress.
 
 ## Display and input coverage

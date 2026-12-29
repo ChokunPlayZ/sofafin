@@ -2,7 +2,7 @@
 
 ## Movie and TV follow-ups
 
-- Extend hardware validation beyond CachyOS Deckify gamescope to SteamOS on a physical Steam Deck.
+- Validate the Rust version in gamescope on CachyOS Deckify, then on SteamOS on a physical Steam Deck.
 - Persistent playback queues.
 - Quick Connect and bundled distribution.
 
