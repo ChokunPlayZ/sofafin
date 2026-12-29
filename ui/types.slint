@@ -26,6 +26,16 @@ export struct MenuItem {
     last: bool,
 }
 
+export enum BlockKind { heading1, heading2, heading3, paragraph, bullet, ordered, quote, code, rule }
+
+export struct MarkdownBlock {
+    kind: BlockKind,
+    text: styled-text,
+    plain: string,
+    marker: string,
+    indent: int,
+}
+
 export struct Action { glyph: Glyph, label: string }
 
 export struct Hint { key: string, label: string }
@@ -212,6 +222,7 @@ export global State {
     in property <bool> menu-open;
     in property <string> menu-title;
     in property <string> menu-text;
+    in property <[MarkdownBlock]> menu-blocks;
     in property <length> menu-width;
     in property <int> menu-index;
     in property <length> menu-scroll;
@@ -240,6 +251,7 @@ export global State {
     callback seek-cancelled();
     callback volume(float);
     callback pointer-moved();
+    callback open-link(string);
     // The text field that has the keyboard, or -1.
     in-out property <int> active-field: -1;
     // Raised by Rust to learn where the focused text field is.

@@ -9,8 +9,8 @@ use crate::images::Images;
 use crate::shell::{Dialog, Key, Screen, Setting, Shell};
 use crate::testing::FakeNetwork;
 use crate::ui::{MainWindow, Page, State, Zone};
-use slint::ComponentHandle;
 use slint::platform::{Key as Code, WindowEvent};
+use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -528,5 +528,64 @@ fn theme_volume_follows_the_pointer() {
         assert_eq!(volume(&ui), 0);
         ui.click(right, y);
         assert_eq!(volume(&ui), 100);
+    });
+}
+
+#[test]
+fn update_popup_renders_markdown_and_scrolls() {
+    isolated(|| {
+        let mut ui = Ui::new(1280, 800, Stage::home());
+        let notes = "\
+## What's Changed
+
+### Added
+
+- Live **Stats for Nerds** playback overlay (toggle with `N` or via the player's Quality
+  menu) showing play method, codecs, and bitrates.
+- **Smart subtitle and audio track switching** across episodes with a Settings toggle.
+- [Release details](https://github.com/ChokunPlayZ/sofafin/releases/tag/v0.2.0)
+
+### Fixed
+
+- Converted HTML `<br>`, `<p>`, and common entities into proper line breaks.
+- Prevented overlapping timeline segment labels (`Credits` and `Preview`).
+
+> Tested on CachyOS Linux in gamescope with all features working.
+
+---
+
+```sh
+sofafin --fullscreen
+```
+";
+        ui.app.borrow_mut().shell.update_checked(
+            true,
+            Some(crate::shell::UpdateOffer { version: "0.3.0".into(), notes: notes.into() }),
+            None,
+        );
+        ui.press(Key::Up);
+        assert_eq!(ui.shell(|shell| shell.dialog()), Some(Dialog::Update));
+        assert!(ui.state().get_menu_blocks().row_count() >= 10, "markdown should render as structured blocks");
+        ui.shoot("update-markdown");
+
+        // Long release notes (e.g. full changelog) overflow and scroll with NextTab/PreviousTab (RB/LB).
+        ui.app.borrow_mut().shell.popups.clear();
+        ui.app.borrow_mut().shell.update_checked(
+            true,
+            Some(crate::shell::UpdateOffer {
+                version: "0.3.0".into(),
+                notes: include_str!("../../CHANGELOG.md").into(),
+            }),
+            None,
+        );
+        ui.press(Key::Up);
+        let overflow = ui.state().get_menu_overflow();
+        assert!(overflow > 100.0, "long release notes should overflow and scroll: {overflow}");
+        ui.press(Key::NextTab);
+        let scrolled = ui.state().get_menu_scroll();
+        assert!(scrolled > 0.0, "NextTab/RB should scroll release notes");
+        ui.shoot("update-markdown-scrolled");
+        ui.press(Key::PreviousTab);
+        assert!(ui.state().get_menu_scroll() < scrolled, "PreviousTab/LB should scroll back up");
     });
 }

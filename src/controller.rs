@@ -922,10 +922,12 @@ impl Controller {
         let kind = if favorite { "FavoriteItems" } else { "PlayedItems" };
         let path = format!("Users/{}/{kind}/{}", self.user_id, encode(id));
         let tag = Some(Tag::UserData { id: id.into(), favorite, value });
-        if value {
-            self.api.post(&path, &json!({}), tag);
-        } else {
-            self.api.delete(&path, &[], tag);
+        match (favorite, value) {
+            (true, true) => self.api.post(&path, &json!({}), tag),
+            (true, false) => self.api.delete(&path, &[], tag),
+            // Played-state changes share the ordered lane with playback stop reports and home refreshes.
+            (false, true) => self.api.post_ordered(&path, &json!({}), tag),
+            (false, false) => self.api.delete_ordered(&path, &[], tag),
         }
     }
 
@@ -952,6 +954,30 @@ impl Controller {
                 item.set_position(ticks);
             }
         });
+        if !favorite {
+            self.prune_continue_watching(id, played == Some(true));
+            self.refresh_home_progress();
+        }
+    }
+
+    /// Removes items that are no longer resumable from Home's Continue watching shelf right away.
+    fn prune_continue_watching(&mut self, id: &str, watched: bool) {
+        if self.page.category != "Home" {
+            return;
+        }
+        let Some(resume) = self.shelves.first_mut() else { return };
+        let before = resume.items.len();
+        resume.items.retain(|item| {
+            if item.id == id {
+                !item.played && item.progress > 0.0
+            } else {
+                !(watched && (item.series_id == id || item.season_id == id))
+            }
+        });
+        if resume.items.len() != before {
+            self.emit(Signal::Shelves);
+            self.emit(Signal::Changed);
+        }
     }
 
     /// Changes every copy of a title currently shown.
@@ -1299,6 +1325,25 @@ impl Controller {
         self.stop_playback_inner(true);
     }
 
+    /// Stops playback and marks the current item watched on Jellyfin (ordered after `Playing/Stopped`).
+    pub fn stop_playback_and_mark_watched(&mut self) {
+        let id = self.current.id.clone();
+        self.stop_playback_inner(false);
+        if id.is_empty() || !self.signed_in() {
+            return;
+        }
+        self.update_items(&id, |item| {
+            item.played = true;
+            item.set_position(0.0);
+        });
+        self.prune_continue_watching(&id, true);
+        if self.updating_user_data {
+            self.refresh_home_progress();
+        } else {
+            self.set_played(&id, true);
+        }
+    }
+
     fn stop_playback_inner(&mut self, refresh_home: bool) {
         self.play_generation += 1;
         self.marker_generation += 1;
@@ -1377,6 +1422,9 @@ impl Controller {
             item.played |= watched;
             item.set_position(ticks);
         });
+        if watched || ticks == 0.0 {
+            self.prune_continue_watching(&id, watched);
+        }
     }
 
     fn stop_encoding(&mut self, plan: &Plan) {

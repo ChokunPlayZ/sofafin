@@ -18,6 +18,7 @@ use crate::update::{self, Release, UpdateEvent, Updater};
 use crate::view::{self, View};
 use slint::{BorrowedOpenGLTextureBuilder, ComponentHandle, GraphicsAPI, Image, RenderingState};
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 const KEYBOARD_ERROR: &str =
@@ -61,6 +62,8 @@ pub struct App {
     updated: f64,
     updater: Option<Updater>,
     pending_release: Option<Release>,
+    installed_exe: Option<PathBuf>,
+    restart_exe: Option<PathBuf>,
     steam: Option<SteamInfo>,
     steam_installer: SteamInstaller,
 }
@@ -80,6 +83,8 @@ impl App {
             updated: 0.0,
             updater: None,
             pending_release: None,
+            installed_exe: None,
+            restart_exe: None,
             steam: None,
             steam_installer: SteamInstaller::new(),
         }));
@@ -104,6 +109,7 @@ impl App {
         on!(on_volume, |app, fraction| app.shell.set_theme_volume(f64::from(fraction)));
         on!(on_pointer_moved, |app| app.shell.pointer_moved());
         on!(on_wheel, |app, delta| app.scroll(delta));
+        on!(on_open_link, |app, url| app.open_link(&url));
         on!(on_located, |app, x, y, width, height| app.open_keyboard(x, y, width, height));
         app
     }
@@ -143,6 +149,17 @@ impl App {
         }
     }
 
+    fn open_link(&mut self, url: &str) {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            let _ = open::that_detached(url);
+        }
+    }
+
+    /// Returns the executable path queued for an in-place restart once the window closes.
+    pub fn take_restart(&mut self) -> Option<PathBuf> {
+        self.restart_exe.take()
+    }
+
     pub fn enable_updater(&mut self, updater: Updater) {
         self.updater = Some(updater);
     }
@@ -177,7 +194,10 @@ impl App {
                     Err(error) => self.shell.update_checked(manual, None, Some(error)),
                 },
                 UpdateEvent::Installed { version, result } => match result {
-                    Ok(()) => self.shell.update_installed(version, None),
+                    Ok(exe) => {
+                        self.installed_exe = Some(exe);
+                        self.shell.update_installed(version, None);
+                    }
                     Err(error) => self.shell.update_installed(version, Some(error)),
                 },
             }
@@ -225,15 +245,14 @@ impl App {
                     (Some(updater), Some(release)) => updater.install(release),
                     _ => self.shell.update_installed(String::new(), Some("No update is ready to install.".into())),
                 },
-                Effect::Restart => {
-                    self.shell.app.shut_down();
-                    match update::restart_current_process() {
-                        Ok(()) => {
-                            let _ = slint::quit_event_loop();
-                        }
-                        Err(error) => self.shell.app.notify(&error),
+                Effect::Restart => match update::resolve_restart_exe(self.installed_exe.as_deref()) {
+                    Ok(exe) => {
+                        self.restart_exe = Some(exe);
+                        self.shell.app.shut_down();
+                        let _ = slint::quit_event_loop();
                     }
-                }
+                    Err(error) => self.shell.app.notify(&error),
+                },
                 Effect::InstallSteam => match self.steam.clone() {
                     Some(info) => {
                         let urls = self.shell.media_artwork_urls();

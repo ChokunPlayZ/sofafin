@@ -12,6 +12,7 @@ use std::fs::{self, File};
 use std::io::{Cursor, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use ureq::{Agent, http as ureq_http};
@@ -23,6 +24,9 @@ const MAX_REDIRECTS: usize = 10;
 const MAX_JSON_BYTES: u64 = 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_BINARY_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Cached executable path captured before any self-update unlinks the running binary.
+static INITIAL_EXE: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
@@ -119,7 +123,7 @@ pub struct Release {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateEvent {
     Checked { manual: bool, result: Result<Option<Release>, String> },
-    Installed { version: String, result: Result<(), String> },
+    Installed { version: String, result: Result<PathBuf, String> },
 }
 
 pub struct Updater {
@@ -134,6 +138,7 @@ pub struct Updater {
 
 impl Updater {
     pub fn new() -> Updater {
+        remember_current_exe();
         let url = std::env::var("SOFAFIN_UPDATE_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -190,10 +195,88 @@ impl Default for Updater {
     }
 }
 
+/// Records the current executable path at startup before any self-update replaces it on disk.
+pub fn remember_current_exe() {
+    if INITIAL_EXE.get().is_some() {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let normalized = normalize_exe_path(exe);
+        let resolved = fs::canonicalize(&normalized).unwrap_or(normalized);
+        let _ = INITIAL_EXE.set(resolved);
+    }
+}
+
+/// Returns the running executable's path, handling Linux's `" (deleted)"` suffix on
+/// `/proc/self/exe` after an atomic self-update replaces the binary on disk.
+pub fn current_exe() -> std::io::Result<PathBuf> {
+    match std::env::current_exe() {
+        Ok(exe) => {
+            let normalized = normalize_exe_path(exe);
+            if normalized.is_file() {
+                return Ok(normalized);
+            }
+            if let Some(initial) = INITIAL_EXE.get().filter(|path| path.is_file()) {
+                return Ok(initial.clone());
+            }
+            Ok(normalized)
+        }
+        Err(error) => INITIAL_EXE.get().cloned().ok_or(error),
+    }
+}
+
+/// Resolves the executable path to launch when restarting after an update.
+pub fn resolve_restart_exe(preferred: Option<&Path>) -> Result<PathBuf, String> {
+    if let Some(path) = preferred.filter(|path| path.is_file()) {
+        return Ok(path.to_path_buf());
+    }
+    if let Ok(exe) = current_exe()
+        && exe.is_file()
+    {
+        return Ok(exe);
+    }
+    if let Some(initial) = INITIAL_EXE.get().filter(|path| path.is_file()) {
+        return Ok(initial.clone());
+    }
+    if let Some(arg0) = std::env::args_os().next().map(PathBuf::from)
+        && arg0.components().count() > 1
+        && arg0.is_file()
+    {
+        return Ok(arg0);
+    }
+    Err("Could not locate Sofafin executable to restart.".into())
+}
+
+fn normalize_exe_path(exe: PathBuf) -> PathBuf {
+    if exe.is_file() {
+        return exe;
+    }
+    if let Some(stripped) = strip_deleted_suffix(&exe)
+        && stripped.is_file()
+    {
+        return stripped;
+    }
+    exe
+}
+
+fn strip_deleted_suffix(path: &Path) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes().strip_suffix(b" (deleted)").map(|bytes| PathBuf::from(OsStr::from_bytes(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        path.to_str().and_then(|text| text.strip_suffix(" (deleted)")).map(PathBuf::from)
+    }
+}
+
 /// Removes a leftover previous executable renamed during a Windows self-update.
 pub fn cleanup_old_binary() {
+    remember_current_exe();
     #[cfg(windows)]
-    if let Ok(exe) = std::env::current_exe() {
+    if let Ok(exe) = current_exe() {
         let old = old_windows_path(&exe);
         let _ = fs::remove_file(old);
     }
@@ -201,10 +284,29 @@ pub fn cleanup_old_binary() {
 
 /// Launches the updated executable with the same command-line arguments.
 pub fn restart_current_process() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|error| format!("Could not locate Sofafin executable: {error}"))?;
+    let exe = resolve_restart_exe(None)?;
+    restart_with(&exe)
+}
+
+/// Launches `exe` with the current command-line arguments.
+/// On Unix, replaces this process in place (`exec`) so supervisors like gamescope and Steam
+/// keep the same PID and session alive instead of tearing down when the old process exits.
+pub fn restart_with(exe: &Path) -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    Command::new(&exe).args(&args).spawn().map_err(|error| format!("Could not restart Sofafin: {error}"))?;
-    Ok(())
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let error = Command::new(exe).args(&args).exec();
+        Err(format!("Could not restart Sofafin ({}): {error}", exe.display()))
+    }
+    #[cfg(not(unix))]
+    {
+        Command::new(exe)
+            .args(&args)
+            .spawn()
+            .map_err(|error| format!("Could not restart Sofafin ({}): {error}", exe.display()))?;
+        Ok(())
+    }
 }
 
 pub fn check_release(url: &str, current: &Version, platform: &str) -> Result<Option<Release>, String> {
@@ -256,10 +358,10 @@ pub fn parse_release(value: &Value, current: &Version, platform: &str) -> Result
     Ok(Some(Release { version, tag: tag.to_string(), notes, asset_name, asset_url, sha256, checksum_url }))
 }
 
-pub fn install_release(release: &Release, target_exe: Option<&Path>) -> Result<(), String> {
+pub fn install_release(release: &Release, target_exe: Option<&Path>) -> Result<PathBuf, String> {
     let exe = match target_exe {
         Some(path) => path.to_path_buf(),
-        None => std::env::current_exe().map_err(|error| format!("Could not locate Sofafin executable: {error}"))?,
+        None => current_exe().map_err(|error| format!("Could not locate Sofafin executable: {error}"))?,
     };
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
     ensure_writable(&exe)?;
@@ -275,7 +377,7 @@ pub fn install_release(release: &Release, target_exe: Option<&Path>) -> Result<(
     let extracted = extract_release(&archive_bytes, &exe_name)?;
     replace_executable(&exe, &extracted.binary)?;
     update_companion_files(&exe, extracted.desktop.as_deref(), extracted.icon.as_deref());
-    Ok(())
+    Ok(exe)
 }
 
 fn resolve_sha256(agent: &Agent, release: &Release) -> Result<String, String> {
@@ -370,6 +472,11 @@ pub fn replace_executable(target: &Path, binary: &[u8]) -> Result<(), String> {
         let mut file = options.open(&staged)?;
         file.write_all(binary)?;
         file.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o755))?;
+        }
         Ok(())
     })();
     if let Err(error) = write_result {
@@ -672,8 +779,20 @@ mod tests {
         let release = check_release(&format!("{}/latest", server.url()), &Version::parse("0.1.0").unwrap(), &platform)
             .unwrap()
             .unwrap();
-        install_release(&release, Some(&exe)).unwrap();
+        let installed = install_release(&release, Some(&exe)).unwrap();
+        assert_eq!(fs::canonicalize(&exe).unwrap(), installed);
         assert_eq!(fs::read(&exe).unwrap(), b"new-sofafin-binary");
+        assert_eq!(resolve_restart_exe(Some(&installed)).unwrap(), installed);
+    }
+
+    #[test]
+    fn normalizes_linux_deleted_proc_exe_suffix() {
+        let dir = TempDir::new();
+        let exe = dir.path().join("sofafin");
+        fs::write(&exe, b"updated-binary").unwrap();
+        let deleted = dir.path().join("sofafin (deleted)");
+        assert_eq!(normalize_exe_path(deleted), exe);
+        assert_eq!(resolve_restart_exe(Some(&exe)).unwrap(), exe);
     }
 
     #[test]

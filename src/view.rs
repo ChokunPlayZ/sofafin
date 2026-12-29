@@ -4,12 +4,13 @@ use crate::controller::{FILTERS, Shelf};
 use crate::format;
 use crate::i18n::{self, Language, Strings};
 use crate::images::{Images, Size};
+use crate::markdown;
 use crate::model::{Artwork, Item};
 use crate::player_ui::{Control, Prompt};
 use crate::shell::{self, Action as Act, Dialog, LETTERS, MARGIN, Screen, Shell, TitleRow};
 use crate::ui::{
-    Action, Card, Glyph, Hint, Layer, Lead, MainWindow, MenuItem, OnboardingView, Page, Playback, Preview, PromptKind,
-    PromptView, Row, Shape, Span, StatRow, State, UiStrings, Zone,
+    Action, Card, Glyph, Hint, Layer, Lead, MainWindow, MarkdownBlock, MenuItem, OnboardingView, Page, Playback,
+    Preview, PromptKind, PromptView, Row, Shape, Span, StatRow, State, UiStrings, Zone,
 };
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -92,6 +93,8 @@ pub struct View {
     onboarding_controls: List<Hint>,
     settings: List<MenuItem>,
     menu: List<MenuItem>,
+    menu_blocks: List<MarkdownBlock>,
+    menu_markdown_source: String,
     controls: List<Action>,
     marks: List<f32>,
     spans: List<Span>,
@@ -130,6 +133,8 @@ impl View {
             onboarding_controls: List::new(),
             settings: List::new(),
             menu: List::new(),
+            menu_blocks: List::new(),
+            menu_markdown_source: String::new(),
             controls: List::new(),
             marks: List::new(),
             spans: List::new(),
@@ -156,6 +161,7 @@ impl View {
         state.set_onboarding_controls(view.onboarding_controls.model.clone());
         state.set_settings(view.settings.model.clone());
         state.set_menu(view.menu.model.clone());
+        state.set_menu_blocks(view.menu_blocks.model.clone());
         state.set_controls(view.controls.model.clone());
         state.set_marks(view.marks.model.clone());
         state.set_spans(view.spans.model.clone());
@@ -772,19 +778,30 @@ impl View {
         ]);
     }
 
-    fn sync_menu(&self, shell: &Shell) {
+    fn sync_menu(&mut self, shell: &Shell) {
         let state = self.window.global::<State>();
         state.set_menu_open(!shell.popups.is_empty());
         let Some(popup) = shell.popups.last() else { return };
         let (title, text) = shell.dialog_text();
         state.set_menu_title(title.into());
+        if popup.dialog == Dialog::Update {
+            if self.menu_markdown_source != text {
+                self.menu_blocks.set(markdown::render(&text));
+                self.menu_markdown_source = text.clone();
+            }
+        } else {
+            if !self.menu_markdown_source.is_empty() {
+                self.menu_markdown_source.clear();
+            }
+            self.menu_blocks.set(Vec::new());
+        }
         state.set_menu_text(text.into());
         state.set_menu_index(popup.index as i32);
         state.set_menu_scroll(popup.scroll);
         state.set_menu_width(match popup.dialog {
             Dialog::Sort => 340.0,
             Dialog::Options | Dialog::Info => 620.0,
-            Dialog::Update => 580.0,
+            Dialog::Update => 640.0,
             Dialog::SteamPrompt => 540.0,
             _ => 460.0,
         });

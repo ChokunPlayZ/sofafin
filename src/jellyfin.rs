@@ -90,8 +90,16 @@ impl<T> Client<T> {
     pub fn post(&mut self, path: &str, body: &Value, tag: Option<T>) {
         self.send(Method::Post, path, &[], body.to_string().into_bytes(), tag, false);
     }
+    /// Sends a POST on the ordered lane so it runs strictly after queued playback reports.
+    pub fn post_ordered(&mut self, path: &str, body: &Value, tag: Option<T>) {
+        self.send(Method::Post, path, &[], body.to_string().into_bytes(), tag, true);
+    }
     pub fn delete(&mut self, path: &str, query: &[(&str, &str)], tag: Option<T>) {
         self.send(Method::Delete, path, query, Vec::new(), tag, false);
+    }
+    /// Sends a DELETE on the ordered lane so it runs strictly after queued playback reports.
+    pub fn delete_ordered(&mut self, path: &str, query: &[(&str, &str)], tag: Option<T>) {
+        self.send(Method::Delete, path, query, Vec::new(), tag, true);
     }
 
     fn send(

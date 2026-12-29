@@ -128,7 +128,13 @@ fn run(options: &Options) -> Result<(), String> {
     });
     let result = window.run().map_err(|error| error.to_string());
     drop(timer);
+    let restart = app.borrow_mut().take_restart();
     app.borrow_mut().shell.app.shut_down();
+    drop(app);
+    drop(window);
+    if let Some(exe) = restart {
+        update::restart_with(&exe)?;
+    }
     result
 }
 

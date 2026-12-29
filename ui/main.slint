@@ -2,13 +2,116 @@ import "fonts/HankenGrotesk-Regular.ttf";
 import "fonts/HankenGrotesk-Medium.ttf";
 import "fonts/HankenGrotesk-SemiBold.ttf";
 import "fonts/HankenGrotesk-Bold.ttf";
-import { Page, State, Zone } from "types.slint";
+import { BlockKind, MarkdownBlock, Page, State, Zone } from "types.slint";
 import { Theme } from "theme.slint";
 import { Highlight, Label, MenuRow } from "widgets.slint";
 import { Backdrop, HintBar, HomePage, LibraryPage, OnboardingPage, SettingsPage, SignInPage, TitlePage, TopBar } from "browse.slint";
 import { PlayerPage } from "player.slint";
 
 export * from "types.slint";
+
+component MarkdownView inherits VerticalLayout {
+    in property <[MarkdownBlock]> blocks;
+    spacing: 6px;
+    padding-bottom: 4px;
+
+    for block[i] in root.blocks: VerticalLayout {
+        padding-top: i > 0 && (block.kind == BlockKind.heading1 || block.kind == BlockKind.heading2) ? 8px
+            : i > 0 && block.kind == BlockKind.heading3 ? 5px
+            : 0px;
+
+        if block.kind == BlockKind.heading1: StyledText {
+            text: block.text;
+            default-color: Theme.text;
+            default-font-size: 20px;
+            link-color: #7cc4ff;
+            link-clicked(url) => { State.open-link(url); }
+        }
+        if block.kind == BlockKind.heading2: StyledText {
+            text: block.text;
+            default-color: Theme.text;
+            default-font-size: 18px;
+            link-color: #7cc4ff;
+            link-clicked(url) => { State.open-link(url); }
+        }
+        if block.kind == BlockKind.heading3: StyledText {
+            text: block.text;
+            default-color: Theme.text;
+            default-font-size: 16px;
+            link-color: #7cc4ff;
+            link-clicked(url) => { State.open-link(url); }
+        }
+        if block.kind == BlockKind.paragraph: StyledText {
+            text: block.text;
+            default-color: Theme.secondary;
+            default-font-size: 16px;
+            link-color: #7cc4ff;
+            link-clicked(url) => { State.open-link(url); }
+        }
+        if block.kind == BlockKind.bullet || block.kind == BlockKind.ordered: HorizontalLayout {
+            padding-left: block.indent * 18px;
+            spacing: 8px;
+            Text {
+                text: block.marker;
+                color: block.kind == BlockKind.ordered ? Theme.text : #8b8f93;
+                font-size: 16px;
+                min-width: block.kind == BlockKind.ordered ? 24px : 12px;
+                horizontal-stretch: 0;
+                vertical-alignment: top;
+            }
+            StyledText {
+                text: block.text;
+                default-color: Theme.secondary;
+                default-font-size: 16px;
+                link-color: #7cc4ff;
+                horizontal-stretch: 1;
+                link-clicked(url) => { State.open-link(url); }
+            }
+        }
+        if block.kind == BlockKind.quote: HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 3px;
+                border-radius: 2px;
+                background: #5b6166;
+                horizontal-stretch: 0;
+            }
+            StyledText {
+                text: block.text;
+                default-color: #a4a8ab;
+                default-font-size: 16px;
+                link-color: #7cc4ff;
+                horizontal-stretch: 1;
+                link-clicked(url) => { State.open-link(url); }
+            }
+        }
+        if block.kind == BlockKind.code: Rectangle {
+            border-radius: 6px;
+            background: #181a1c;
+            border-width: 1px;
+            border-color: #ffffff14;
+            VerticalLayout {
+                padding: 10px;
+                Text {
+                    text: block.plain;
+                    color: #d8dce0;
+                    font-family: "monospace";
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if block.kind == BlockKind.rule: Rectangle {
+            height: 9px;
+            Rectangle {
+                y: 4px;
+                width: 100%;
+                height: 1px;
+                background: #ffffff22;
+            }
+        }
+    }
+}
 
 component Menu inherits Rectangle {
     // From 0 to 1 as the menu opens.
@@ -20,9 +123,12 @@ component Menu inherits Rectangle {
     panel := Rectangle {
         y: (root.height - self.height) / 2 + (1 - root.shown) * 18px;
         property <length> heading: State.menu-title == "" ? 0px : 46px;
+        property <bool> has-blocks: State.menu-blocks.length > 0;
+        property <bool> has-body: self.has-blocks || State.menu-text != "";
+        property <length> body-content-height: self.has-blocks ? md.preferred-height : text.preferred-height;
         // Long text scrolls, so that some of the menu always shows.
         property <length> room: root.height - 72px - self.heading - min(State.menu.length, 3) * 52px;
-        property <length> body: State.menu-text == "" ? 0px : min(text.preferred-height + 24px, max(60px, self.room));
+        property <length> body: !self.has-body ? 0px : min(self.body-content-height + 24px, max(60px, self.room));
         property <length> wanted: 24px + self.heading + self.body + State.menu.length * 52px;
         width: min(State.menu-width, root.width - 48px);
         height: min(self.wanted, root.height - 48px);
@@ -42,7 +148,7 @@ component Menu inherits Rectangle {
             font-weight: 600;
         }
         flick := Flickable {
-            property <length> overflow: max(0px, text.preferred-height - self.height);
+            property <length> overflow: max(0px, panel.body-content-height - self.height);
             property <length> scrolled: State.menu-scroll;
             property <string> content: State.menu-text;
             // Pointers scroll on their own, so a new text or size starts from the known position.
@@ -51,7 +157,7 @@ component Menu inherits Rectangle {
             y: 12px + parent.heading + 8px;
             width: parent.width - 64px;
             height: max(0px, parent.body - 24px);
-            content-height: text.preferred-height;
+            content-height: panel.body-content-height;
             interactive: self.overflow > 0px;
             init => { State.menu-overflow = self.overflow; }
             changed overflow => {
@@ -61,11 +167,19 @@ component Menu inherits Rectangle {
             changed scrolled => { self.follow(); }
             changed content => { self.follow(); }
             text := Text {
+                visible: !panel.has-blocks;
                 width: flick.width;
                 text: State.menu-text;
                 color: State.menu-title == "" ? Theme.text : Theme.secondary;
                 font-size: 17px;
                 wrap: word-wrap;
+            }
+            md := MarkdownView {
+                visible: panel.has-blocks;
+                x: 0;
+                y: 0;
+                width: flick.width;
+                blocks: State.menu-blocks;
             }
         }
         Rectangle {

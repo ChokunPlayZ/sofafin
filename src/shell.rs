@@ -97,6 +97,7 @@ pub enum Dialog {
     Info,
     Stop {
         resume: bool,
+        mark_watched: bool,
     },
     Update,
     UpdateReady,
@@ -1706,7 +1707,10 @@ impl Shell {
             Dialog::Message | Dialog::Info => vec![action(tr.close)],
             Dialog::Exit => vec![action(tr.cancel), action(tr.exit)],
             Dialog::SignOut => vec![action(tr.cancel), action(tr.sign_out)],
-            Dialog::Stop { .. } => vec![action(tr.keep_playing), action(tr.stop)],
+            Dialog::Stop { mark_watched: true, .. } => {
+                vec![action(tr.keep_playing), action(tr.stop_and_mark_watched), action(tr.stop)]
+            }
+            Dialog::Stop { mark_watched: false, .. } => vec![action(tr.keep_playing), action(tr.stop)],
             Dialog::Update => vec![action(tr.install_update), action(tr.later), action(tr.skip_version)],
             Dialog::UpdateReady => vec![action(tr.restart_now), action(tr.later)],
             Dialog::SteamPrompt => vec![action(tr.add_to_steam), action(tr.not_now), action(tr.dont_show_again)],
@@ -1831,6 +1835,13 @@ impl Shell {
             // With a single answer, the arrows scroll the text.
             Key::Up if count == 1 => popup.scroll = (popup.scroll.min(overflow) - TEXT_STEP).max(0.0),
             Key::Down if count == 1 => popup.scroll = (popup.scroll + TEXT_STEP).min(overflow),
+            // Bumpers / PageUp / PageDown also scroll long dialog text (e.g. release notes).
+            Key::PreviousTab if overflow > 0.0 => {
+                popup.scroll = (popup.scroll.min(overflow) - TEXT_STEP * 2.0).max(0.0);
+            }
+            Key::NextTab if overflow > 0.0 => {
+                popup.scroll = (popup.scroll + TEXT_STEP * 2.0).min(overflow);
+            }
             Key::Up => popup.index = index.saturating_sub(1),
             Key::Down => popup.index = (index + 1).min(count.saturating_sub(1)),
             Key::Left if dialog == Dialog::Options => self.adjust_option(index, -1, false),
@@ -1845,7 +1856,7 @@ impl Shell {
         let Some(popup) = self.popups.pop() else { return };
         match popup.dialog {
             Dialog::Message => self.app.clear_message(),
-            Dialog::Stop { resume } => {
+            Dialog::Stop { resume, .. } => {
                 if resume && self.app.player.active() {
                     self.app.player.set_paused(false);
                 }
@@ -1867,7 +1878,15 @@ impl Shell {
                 return;
             }
             Dialog::Quality if index == QUALITIES.len() + 1 => return self.open_dialog(Dialog::Info),
-            Dialog::Stop { .. } if index == 1 => {
+            Dialog::Stop { mark_watched: true, .. } if index == 1 => {
+                self.popups.pop();
+                return self.app.stop_playback_and_mark_watched();
+            }
+            Dialog::Stop { mark_watched: true, .. } if index == 2 => {
+                self.popups.pop();
+                return self.app.stop_playback();
+            }
+            Dialog::Stop { mark_watched: false, .. } if index == 1 => {
                 self.popups.pop();
                 return self.app.stop_playback();
             }

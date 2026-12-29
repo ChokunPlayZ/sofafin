@@ -211,7 +211,7 @@ impl Shell {
         }
 
         let paused = self.app.player.active() && self.app.player.paused();
-        if let Some(Popup { dialog: Dialog::Stop { resume }, .. }) = self.popups.last_mut() {
+        if let Some(Popup { dialog: Dialog::Stop { resume, .. }, .. }) = self.popups.last_mut() {
             // A stream that finishes loading behind the question must wait for the answer.
             if self.app.player.active() && !paused {
                 *resume = true;
@@ -372,7 +372,9 @@ impl Shell {
         if resume {
             self.app.player.set_paused(true);
         }
-        self.open_dialog(Dialog::Stop { resume });
+        let mark_watched =
+            matches!(self.segment().map(|segment| segment.kind), Some(SegmentKind::Outro | SegmentKind::Preview));
+        self.open_dialog(Dialog::Stop { resume, mark_watched });
     }
 
     /// Moves to the prompt, bringing it back if it was dismissed.

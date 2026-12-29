@@ -222,32 +222,56 @@ fn each_season_reports_its_own_problems() {
 fn favorite_and_watched_change_every_copy() {
     let fail = Rc::new(Cell::new(false));
     let failing = fail.clone();
+    let watched = Rc::new(Cell::new(false));
+    let is_watched = watched.clone();
     let mut stage = Stage::home_with(move |request| {
         let change = request.path().contains("/FavoriteItems/") || request.path().contains("/PlayedItems/");
         match (change, failing.get()) {
             (true, true) => FakeNetwork::status(500),
             // Compatible servers may answer without a body.
-            (true, false) => FakeNetwork::status(204),
-            _ => FakeNetwork::json(respond(request)),
+            (true, false) => {
+                if request.path().contains("/PlayedItems/s1e3") {
+                    is_watched.set(!request.method.is_delete());
+                }
+                FakeNetwork::status(204)
+            }
+            _ => {
+                let mut value = respond(request);
+                if request.path().ends_with("/Items/Resume")
+                    && is_watched.get()
+                    && let Some(items) = value["Items"].as_array_mut()
+                {
+                    items.retain(|item| item["Id"] != "s1e3");
+                }
+                FakeNetwork::json(value)
+            }
         }
     });
     stage.shell.app.show_details(&stub("s1e3", "Episode"));
     stage.run(0.1);
-    let resume = |stage: &Stage| stage.shell.app.shelves()[0].items[0].clone();
+    let resume = |stage: &Stage| stage.shell.app.shelves()[0].items.clone();
     let shown = |stage: &Stage| stage.shell.app.detail().unwrap().item.clone();
-    assert!(resume(&stage).progress > 0.0);
+    assert!(resume(&stage)[0].progress > 0.0);
 
     stage.shell.app.set_favorite("s1e3", true);
     assert!(stage.shell.app.updating_user_data());
     stage.shell.app.set_favorite("s1e3", false);
     stage.run(0.1);
     assert_eq!(sent(&stage, "/FavoriteItems/s1e3").len(), 1, "one change at a time");
-    assert!(shown(&stage).favorite && resume(&stage).favorite);
+    assert!(shown(&stage).favorite && resume(&stage)[0].favorite);
 
+    // Marking an episode watched immediately removes it from Continue watching and refreshes Home progress.
     stage.shell.app.set_played("s1e3", true);
     stage.run(0.1);
-    assert!(shown(&stage).played && resume(&stage).played);
+    assert!(shown(&stage).played);
     assert_eq!((shown(&stage).progress, shown(&stage).position_ticks), (0.0, 0.0));
+    assert!(
+        !resume(&stage).iter().any(|item| item.id == "s1e3"),
+        "watched episode must be removed from Continue watching immediately"
+    );
+    assert!(sent(&stage, "/Items/Resume").len() >= 2, "Home resume shelf should refresh after PlayedItems");
+    assert!(sent(&stage, "Shows/NextUp").len() >= 2, "Home Up next shelf should refresh after PlayedItems");
+
     stage.shell.app.set_played("s1e3", false);
     stage.run(0.1);
     assert!(sent(&stage, "/PlayedItems/s1e3")[1].method.is_delete());

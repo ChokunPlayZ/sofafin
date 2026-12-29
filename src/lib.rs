@@ -11,6 +11,7 @@ pub mod images;
 pub mod inhibit;
 pub mod input;
 pub mod jellyfin;
+pub mod markdown;
 pub mod model;
 pub mod mpv;
 pub mod playback;

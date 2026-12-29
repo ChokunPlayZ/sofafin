@@ -92,7 +92,7 @@ impl Default for SteamInstaller {
 
 /// Detects a local Steam installation and whether Sofafin is already added to it.
 pub fn detect() -> Option<SteamInfo> {
-    let exe = std::env::current_exe().ok();
+    let exe = crate::update::current_exe().ok();
     detect_with_roots(&candidate_roots(), exe.as_deref(), running_under_steam())
 }
 
@@ -238,7 +238,9 @@ pub fn install_into_steam(
     };
     let exe = match exe_override {
         Some(path) => path.to_path_buf(),
-        None => std::env::current_exe().map_err(|error| format!("Could not locate Sofafin executable: {error}"))?,
+        None => {
+            crate::update::current_exe().map_err(|error| format!("Could not locate Sofafin executable: {error}"))?
+        }
     };
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
     let tiles = download_media_tiles(media_urls);

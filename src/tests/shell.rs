@@ -493,7 +493,7 @@ fn back_hides_the_overlay_before_asking_to_stop() {
         stage.press(Key::Back);
         assert!(!stage.shell.player.controls && stage.shell.popups.is_empty());
         stage.press(Key::Back);
-        assert_eq!(stage.shell.dialog(), Some(Dialog::Stop { resume: !was_paused }));
+        assert_eq!(stage.shell.dialog(), Some(Dialog::Stop { resume: !was_paused, mark_watched: false }));
         assert!(stage.shell.app.player.paused());
         stage.press(Key::Back);
         assert_eq!(stage.shell.app.player.paused(), was_paused);
@@ -1109,4 +1109,58 @@ fn steam_prompt_is_skipped_when_dismissed_or_already_installed() {
         assert_eq!(stage.shell.screen(), Screen::Home);
         assert_eq!(stage.shell.dialog(), None);
     }
+}
+
+#[test]
+fn stop_dialog_offers_mark_watched_only_in_outro_and_preview() {
+    // Normal playback and Intro offer only Keep playing / Stop.
+    for (segments, pos) in [(json!([]), 1000.0), (json!([segment("Intro", 60.0, 120.0)]), 90.0)] {
+        let mut stage = playing(segments, pos, 2400.0);
+        while !matches!(stage.shell.dialog(), Some(Dialog::Stop { .. })) {
+            stage.press(Key::Back);
+        }
+        assert!(matches!(stage.shell.dialog(), Some(Dialog::Stop { mark_watched: false, .. })));
+        let labels: Vec<String> = stage.shell.menu_items().into_iter().map(|m| m.label.to_string()).collect();
+        assert_eq!(labels, ["Keep playing", "Stop"]);
+    }
+
+    // Outro and Preview segments offer "Stop and mark watched".
+    for kind in ["Outro", "Preview"] {
+        let mut stage = playing(json!([segment(kind, 1800.0, 2000.0)]), 1900.0, 2400.0);
+        // Dismiss controls, then dismiss Skip prompt (if visible), then open Stop dialog.
+        while !matches!(stage.shell.dialog(), Some(Dialog::Stop { .. })) {
+            stage.press(Key::Back);
+        }
+        assert!(matches!(stage.shell.dialog(), Some(Dialog::Stop { mark_watched: true, .. })), "{kind}");
+        let labels: Vec<String> = stage.shell.menu_items().into_iter().map(|m| m.label.to_string()).collect();
+        assert_eq!(labels, ["Keep playing", "Stop and mark watched", "Stop"]);
+
+        // Choosing "Stop and mark watched" stops playback, removes the episode from Continue watching
+        // immediately, and marks it watched on Jellyfin strictly after Playing/Stopped.
+        stage.press(Key::Down);
+        stage.shell.key(Key::Accept, false);
+        assert!(!stage.shell.playing());
+        assert!(
+            !stage.shell.app.shelves()[0].items.iter().any(|item| item.id == "s1e3"),
+            "episode should leave Continue watching immediately for {kind}"
+        );
+        stage.step();
+        let requests = stage.network.requests();
+        let stopped_idx = requests.iter().position(|r| r.path().ends_with("Sessions/Playing/Stopped")).unwrap();
+        let played_idx = requests.iter().position(|r| r.path().ends_with("/PlayedItems/s1e3")).unwrap();
+        assert!(played_idx > stopped_idx, "PlayedItems must be ordered after Playing/Stopped");
+        assert!(requests[played_idx].ordered, "PlayedItems must use the ordered lane");
+    }
+
+    // Choosing plain "Stop" (index 2) during Outro/Preview does NOT send PlayedItems.
+    let mut stage = playing(json!([segment("Outro", 1800.0, 2000.0)]), 1900.0, 2400.0);
+    while !matches!(stage.shell.dialog(), Some(Dialog::Stop { .. })) {
+        stage.press(Key::Back);
+    }
+    stage.keys(&[Key::Down, Key::Down, Key::Accept]);
+    assert!(!stage.shell.playing());
+    assert!(
+        !stage.network.requests().iter().any(|r| r.path().contains("/PlayedItems/")),
+        "plain Stop should not mark watched"
+    );
 }
