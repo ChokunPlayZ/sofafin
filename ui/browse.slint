@@ -469,6 +469,113 @@ export component SettingsPage inherits Rectangle {
     }
 }
 
+export component OnboardingPage inherits Rectangle {
+    VerticalLayout {
+        width: min(680px, root.width - 2 * Theme.margin);
+        height: self.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(28px, (root.height - Theme.hints-height - self.height) / 2);
+        spacing: 18px;
+
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: space-between;
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: start;
+                Image {
+                    width: 42px;
+                    height: 42px;
+                    source: @image-url("../assets/logo.svg");
+                    image-fit: contain;
+                }
+                Label {
+                    text: "Sofafin";
+                    font-size: 24px;
+                    font-weight: 700;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
+                for dot in [0, 1, 2]: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: dot == State.onboarding.step ? 28px : 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: dot == State.onboarding.step ? white : dot < State.onboarding.step ? #ffffff88 : #ffffff30;
+                        animate width, background { duration: Theme.quick; }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: State.onboarding.title;
+                color: Theme.text;
+                font-size: 36px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            Text {
+                text: State.onboarding.body;
+                color: Theme.secondary;
+                font-size: 18px;
+                wrap: word-wrap;
+            }
+        }
+
+        if State.onboarding.step == 2: Rectangle {
+            border-radius: 12px;
+            background: Theme.surface;
+            height: controls-grid.preferred-height + 28px;
+            controls-grid := VerticalLayout {
+                x: 20px;
+                y: 14px;
+                width: parent.width - 40px;
+                spacing: 10px;
+                for row in [0, 2, 4, 6]: HorizontalLayout {
+                    spacing: 24px;
+                    for col in [0, 1]: HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 10px;
+                        if row + col < State.onboarding-controls.length: VerticalLayout {
+                            alignment: center;
+                            KeyCap { text: State.onboarding-controls[row + col].key; }
+                        }
+                        if row + col < State.onboarding-controls.length: Label {
+                            horizontal-stretch: 1;
+                            text: State.onboarding-controls[row + col].label;
+                            font-size: 16px;
+                            font-weight: 500;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: State.onboarding-items.length * 60px;
+            Highlight {
+                y: State.index * 60px;
+                width: 100%;
+                height: 56px;
+                shown: State.zone == Zone.onboarding && State.onboarding-items.length > 0;
+            }
+            for item[i] in State.onboarding-items: MenuRow {
+                y: i * 60px;
+                width: 100%;
+                item: item;
+                focused: State.zone == Zone.onboarding && State.index == i;
+                clicked => { State.clicked(Zone.onboarding, 0, i); }
+            }
+        }
+    }
+}
+
 export component SignInPage inherits Rectangle {
     VerticalLayout {
         width: min(440px, root.width - 2 * Theme.margin);

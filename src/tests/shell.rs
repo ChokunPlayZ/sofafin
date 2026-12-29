@@ -973,6 +973,60 @@ fn steam_prompt_respects_dont_show_again_and_triggers_install() {
 }
 
 #[test]
+fn onboarding_walks_fresh_users_through_language_prefs_and_controls() {
+    let mut stage = Stage::with_settings(
+        |request| FakeNetwork::json(respond(request)),
+        |settings| {
+            // Fresh install: no saved server or session yet.
+            settings.put("server", "");
+        },
+    );
+    stage.step();
+    assert_eq!((stage.shell.screen(), stage.shell.onboarding_step), (Screen::Onboarding, 0));
+    assert_eq!(stage.shell.focus, at(Zone::Onboarding, 0, 0));
+
+    // Change language right on step 0: auto -> en -> th.
+    stage.keys(&[Key::Right, Key::Right]);
+    assert_eq!(stage.shell.app.settings.language(), "th");
+    assert_eq!(stage.shell.onboarding_items()[1].label, "ดำเนินการต่อ");
+
+    // Continue to step 1 (Display & playback).
+    stage.keys(&[Key::Down, Key::Accept]);
+    assert_eq!((stage.shell.screen(), stage.shell.onboarding_step), (Screen::Onboarding, 1));
+    // Toggle Smart track switching (index 2).
+    stage.keys(&[Key::Down, Key::Down, Key::Accept]);
+    assert!(!stage.shell.app.settings.smart_tracks());
+    stage.press(Key::Accept);
+    assert!(stage.shell.app.settings.smart_tracks());
+
+    // Continue to step 2 (Controls), then Back returns to step 1, then forward again to finish.
+    stage.keys(&[Key::Down, Key::Accept]);
+    assert_eq!((stage.shell.screen(), stage.shell.onboarding_step), (Screen::Onboarding, 2));
+    stage.press(Key::Back);
+    assert_eq!(stage.shell.onboarding_step, 1);
+    stage.keys(&[Key::Down, Key::Down, Key::Down, Key::Accept]);
+    assert_eq!(stage.shell.onboarding_step, 2);
+
+    // Get started completes onboarding and transitions to SignIn.
+    stage.press(Key::Accept);
+    assert!(stage.shell.app.settings.onboarding_completed());
+    assert_eq!(stage.shell.screen(), Screen::SignIn);
+
+    // Skipping on step 0 also goes straight to SignIn.
+    let mut skip_stage = Stage::with_settings(
+        |request| FakeNetwork::json(respond(request)),
+        |settings| {
+            settings.put("server", "");
+        },
+    );
+    skip_stage.step();
+    assert_eq!(skip_stage.shell.screen(), Screen::Onboarding);
+    skip_stage.keys(&[Key::Down, Key::Down, Key::Accept]);
+    assert!(skip_stage.shell.app.settings.onboarding_completed());
+    assert_eq!(skip_stage.shell.screen(), Screen::SignIn);
+}
+
+#[test]
 fn language_setting_switches_interface_text() {
     let mut stage = Stage::home();
     assert_eq!(stage.shell.tabs()[0], "Home");

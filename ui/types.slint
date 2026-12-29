@@ -1,10 +1,10 @@
 // Everything the interface shows. Rust fills in these values and handles every callback;
 // components only draw them.
 
-export enum Page { connecting, sign-in, home, library, title, settings, player }
+export enum Page { connecting, onboarding, sign-in, home, library, title, settings, player }
 
 // Groups of focusable things.
-export enum Zone { none, top, lead, row, tools, grid, letters, form, settings, menu, prompt, seek, controls }
+export enum Zone { none, top, lead, row, tools, grid, letters, onboarding, form, settings, menu, prompt, seek, controls }
 
 export enum Glyph {
     none, audio, check, heart, heart-filled, info, left, next, options, pause, play, quality,
@@ -72,6 +72,12 @@ export struct Lead {
 export struct Span { start: float, end: float, label: string, label-x: length }
 
 export struct StatRow { label: string, value: string }
+
+export struct OnboardingView {
+    step: int,
+    title: string,
+    body: string,
+}
 
 export struct UiStrings {
     search: string,
@@ -194,6 +200,10 @@ export global State {
     in property <string> username;
     in property <string> password;
     in property <bool> remember;
+
+    in property <OnboardingView> onboarding;
+    in property <[MenuItem]> onboarding-items;
+    in property <[Hint]> onboarding-controls;
 
     in property <[MenuItem]> settings;
     in property <int> settings-row;

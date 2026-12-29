@@ -35,6 +35,7 @@ pub enum Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Connecting,
+    Onboarding,
     SignIn,
     Home,
     Library,
@@ -221,6 +222,7 @@ pub struct Shell {
     /// How much of the open dialog's text does not fit.
     pub text_overflow: f32,
     pub now: f64,
+    pub onboarding_step: usize,
     screen: Screen,
     settings_open: bool,
     /// Home and library focus return to where they were.
@@ -260,6 +262,7 @@ impl Shell {
             size: (1280.0, 800.0),
             text_overflow: 0.0,
             now: 0.0,
+            onboarding_step: 0,
             screen: Screen::Connecting,
             settings_open: false,
             home_shelf: String::new(),
@@ -339,6 +342,8 @@ impl Shell {
             Screen::Connecting
         } else if self.settings_open {
             Screen::Settings
+        } else if !self.app.signed_in() && !self.app.settings.onboarding_completed() {
+            Screen::Onboarding
         } else if !self.app.signed_in() {
             Screen::SignIn
         } else if !self.titles.is_empty() {
@@ -396,6 +401,10 @@ impl Shell {
                 return;
             }
             Screen::Connecting => self.focus = Focus::NONE,
+            Screen::Onboarding => {
+                self.onboarding_step = 0;
+                self.focus = Focus::new(Zone::Onboarding, 0, 0);
+            }
             Screen::SignIn => {
                 self.titles.clear();
                 self.search = None;
@@ -526,6 +535,7 @@ impl Shell {
             Screen::Library if self.app.busy() => self.current_tab(),
             Screen::Library => Focus::new(Zone::Tools, 0, 0),
             Screen::Title => Focus::new(Zone::Lead, 0, 0),
+            Screen::Onboarding => Focus::new(Zone::Onboarding, 0, 0),
             Screen::SignIn => Focus::new(Zone::Form, 0, 0),
             Screen::Settings => Focus::new(Zone::Settings, 0, 0),
             Screen::Connecting | Screen::Player => Focus::NONE,
@@ -760,6 +770,8 @@ impl Shell {
             Zone::Grid => 0,
             Zone::Letters if self.screen == Screen::Library && self.has_letters() => LETTERS.len(),
             Zone::Letters => 0,
+            Zone::Onboarding if self.screen == Screen::Onboarding => self.onboarding_items().len(),
+            Zone::Onboarding => 0,
             Zone::Form if self.screen == Screen::SignIn => 6,
             Zone::Form => 0,
             Zone::Settings if self.screen == Screen::Settings => self.settings().len(),
@@ -799,7 +811,7 @@ impl Shell {
         let index = self.focus.index;
         match self.focus.zone {
             // Vertical lists.
-            Zone::Form | Zone::Settings => {
+            Zone::Form | Zone::Settings | Zone::Onboarding => {
                 let last = self.zone_len(self.focus) - 1;
                 match index.checked_add_signed(delta) {
                     Some(next) if next <= last => self.focus.index = next,
@@ -874,6 +886,7 @@ impl Shell {
         let count = self.zone_len(self.focus);
         match self.focus.zone {
             Zone::Settings => return self.adjust_setting(delta),
+            Zone::Onboarding => return self.adjust_onboarding(delta),
             Zone::Form | Zone::None => return,
             Zone::Letters => {
                 if delta < 0 {
@@ -976,7 +989,11 @@ impl Shell {
                 self.library_focus = Focus::new(Zone::Grid, 0, 0);
                 self.app.back();
             }
-            Screen::Home | Screen::SignIn => self.open_dialog(Dialog::Exit),
+            Screen::Onboarding if self.onboarding_step > 0 => {
+                self.onboarding_step -= 1;
+                self.focus = Focus::new(Zone::Onboarding, 0, 0);
+            }
+            Screen::Onboarding | Screen::Home | Screen::SignIn => self.open_dialog(Dialog::Exit),
             Screen::Connecting => self.effects.push(Effect::Quit),
             Screen::Player => {}
         }
@@ -1020,6 +1037,7 @@ impl Shell {
                 self.library_focus = Focus::new(Zone::Grid, 0, 0);
             }
             Zone::Form => self.accept_form(index),
+            Zone::Onboarding => self.accept_onboarding(index),
             Zone::Settings => self.accept_setting(index),
             _ => {}
         }
@@ -1439,6 +1457,10 @@ impl Shell {
 
     fn adjust_setting(&mut self, delta: isize) {
         let Some(setting) = self.settings().get(self.focus.index).copied() else { return };
+        self.adjust_setting_kind(setting, delta);
+    }
+
+    fn adjust_setting_kind(&mut self, setting: Setting, delta: isize) {
         let settings = &mut self.app.settings;
         match setting {
             Setting::Scale => {
@@ -1493,6 +1515,78 @@ impl Shell {
             _ => {}
         }
         self.app.settings_changed();
+    }
+
+    // Onboarding
+
+    pub fn onboarding_items(&self) -> Vec<MenuItem> {
+        let tr = self.tr();
+        match self.onboarding_step {
+            0 => vec![
+                self.setting_item(Setting::Language),
+                action_item(tr.onboarding_continue, ""),
+                action_item(tr.onboarding_skip, ""),
+            ],
+            1 => vec![
+                self.setting_item(Setting::Scale),
+                self.setting_item(Setting::Mode),
+                self.setting_item(Setting::SmartTracks),
+                action_item(tr.onboarding_continue, ""),
+                action_item(tr.back, ""),
+            ],
+            _ => vec![action_item(tr.onboarding_get_started, ""), action_item(tr.back, "")],
+        }
+    }
+
+    fn onboarding_setting(&self, index: usize) -> Option<Setting> {
+        match (self.onboarding_step, index) {
+            (0, 0) => Some(Setting::Language),
+            (1, 0) => Some(Setting::Scale),
+            (1, 1) => Some(Setting::Mode),
+            (1, 2) => Some(Setting::SmartTracks),
+            _ => None,
+        }
+    }
+
+    fn adjust_onboarding(&mut self, delta: isize) {
+        if let Some(setting) = self.onboarding_setting(self.focus.index) {
+            self.adjust_setting_kind(setting, delta);
+        }
+    }
+
+    fn accept_onboarding(&mut self, index: usize) {
+        if let Some(setting) = self.onboarding_setting(index) {
+            if self.setting_item(setting).last {
+                match setting {
+                    Setting::Scale => self.app.settings.set_ui_scale(0.75),
+                    Setting::Language => self.app.settings.set_language(LANGUAGE_CODES[0]),
+                    Setting::Mode => self.app.settings.set_playback_mode(PLAYBACK_MODES[0]),
+                    _ => {}
+                }
+                self.app.settings_changed();
+            } else {
+                self.adjust_setting_kind(setting, 1);
+            }
+            return;
+        }
+        match (self.onboarding_step, index) {
+            (0, 1) => {
+                self.onboarding_step = 1;
+                self.focus = Focus::new(Zone::Onboarding, 0, 0);
+            }
+            (0, 2) | (2, 0) => {
+                self.app.settings.set_onboarding_completed(true);
+            }
+            (1, 3) => {
+                self.onboarding_step = 2;
+                self.focus = Focus::new(Zone::Onboarding, 0, 0);
+            }
+            (1, 4) | (2, 1) => {
+                self.onboarding_step = self.onboarding_step.saturating_sub(1);
+                self.focus = Focus::new(Zone::Onboarding, 0, 0);
+            }
+            _ => {}
+        }
     }
 
     /// A pointer on the theme volume slider.

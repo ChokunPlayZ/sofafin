@@ -8,8 +8,8 @@ use crate::model::{Artwork, Item};
 use crate::player_ui::{Control, Prompt};
 use crate::shell::{self, Action as Act, Dialog, LETTERS, MARGIN, Screen, Shell, TitleRow};
 use crate::ui::{
-    Action, Card, Glyph, Hint, Layer, Lead, MainWindow, MenuItem, Page, Playback, Preview, PromptKind, PromptView, Row,
-    Shape, Span, StatRow, State, UiStrings, Zone,
+    Action, Card, Glyph, Hint, Layer, Lead, MainWindow, MenuItem, OnboardingView, Page, Playback, Preview, PromptKind,
+    PromptView, Row, Shape, Span, StatRow, State, UiStrings, Zone,
 };
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -88,6 +88,8 @@ pub struct View {
     filters: List<SharedString>,
     grid: List<Card>,
     letters: List<SharedString>,
+    onboarding_items: List<MenuItem>,
+    onboarding_controls: List<Hint>,
     settings: List<MenuItem>,
     menu: List<MenuItem>,
     controls: List<Action>,
@@ -123,6 +125,8 @@ impl View {
             filters: List::new(),
             grid: List::new(),
             letters: List::new(),
+            onboarding_items: List::new(),
+            onboarding_controls: List::new(),
             settings: List::new(),
             menu: List::new(),
             controls: List::new(),
@@ -146,6 +150,8 @@ impl View {
         state.set_filters(view.filters.model.clone());
         state.set_grid(view.grid.model.clone());
         state.set_letters(view.letters.model.clone());
+        state.set_onboarding_items(view.onboarding_items.model.clone());
+        state.set_onboarding_controls(view.onboarding_controls.model.clone());
         state.set_settings(view.settings.model.clone());
         state.set_menu(view.menu.model.clone());
         state.set_controls(view.controls.model.clone());
@@ -300,6 +306,7 @@ impl View {
             Screen::Title => self.sync_title(shell),
             Screen::Library => self.sync_library(shell),
             Screen::Settings => self.sync_settings(shell),
+            Screen::Onboarding => self.sync_onboarding(shell),
             Screen::Player => self.sync_player(shell),
             Screen::SignIn => {
                 let state = self.window.global::<State>();
@@ -344,6 +351,7 @@ impl View {
 
         state.set_page(match screen {
             Screen::Connecting => Page::Connecting,
+            Screen::Onboarding => Page::Onboarding,
             Screen::SignIn => Page::SignIn,
             Screen::Home => Page::Home,
             Screen::Library => Page::Library,
@@ -731,6 +739,37 @@ impl View {
         // One more row stays visible in the direction of travel.
         state.set_settings_scroll(((index + 2) as f32 * SETTING_ROW - height).clamp(0.0, last));
         self.settings.set(settings.into_iter().map(|setting| shell.setting_item(setting)).collect());
+    }
+
+    fn sync_onboarding(&self, shell: &Shell) {
+        let tr = shell.tr();
+        let state = self.window.global::<State>();
+        let (title, body) = match shell.onboarding_step {
+            0 => (tr.onboarding_welcome_title, tr.onboarding_welcome_body),
+            1 => (tr.onboarding_prefs_title, tr.onboarding_prefs_body),
+            _ => (tr.onboarding_controls_title, tr.onboarding_controls_body),
+        };
+        state.set_onboarding(OnboardingView {
+            step: shell.onboarding_step as i32,
+            title: title.into(),
+            body: body.into(),
+        });
+        self.onboarding_items.set(shell.onboarding_items());
+        let pad = shell.gamepad;
+        let item = |pad_key: &str, kb_key: &str, label: &str| Hint {
+            key: if pad { pad_key } else { kb_key }.into(),
+            label: label.into(),
+        };
+        self.onboarding_controls.set(vec![
+            item("D-pad", "Arrows", tr.onboarding_ctrl_nav),
+            item("A", "Enter", tr.onboarding_ctrl_select),
+            item("B", "Esc", tr.onboarding_ctrl_back),
+            item("X", "Space", tr.onboarding_ctrl_extra),
+            item("Y", "F", tr.onboarding_ctrl_search),
+            item("LB / RB", "PgUp/Dn", tr.onboarding_ctrl_tabs),
+            item("Menu", "F1", tr.onboarding_ctrl_settings),
+            item("View", "I / N", tr.onboarding_ctrl_info),
+        ]);
     }
 
     fn sync_menu(&self, shell: &Shell) {
@@ -1211,6 +1250,7 @@ fn hints(shell: &Shell, screen: Screen) -> Vec<Hint> {
     }
     match screen {
         Screen::Home | Screen::SignIn => hints.push(hint("B", "Esc", tr.exit)),
+        Screen::Onboarding if shell.onboarding_step == 0 => hints.push(hint("B", "Esc", tr.exit)),
         _ => hints.push(hint("B", "Esc", tr.back)),
     }
     if shell.app.signed_in() {

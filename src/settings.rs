@@ -145,6 +145,11 @@ impl Settings {
     pub fn steam_prompt_dismissed(&self) -> bool {
         matches!(self.get("steamPromptDismissed"), "true" | "1")
     }
+    pub fn onboarding_completed(&self) -> bool {
+        matches!(self.get("onboardingCompleted"), "true" | "1")
+            || !self.get("server").is_empty()
+            || !self.get("accessToken").is_empty()
+    }
 
     pub fn set_fullscreen(&mut self, on: bool) {
         self.put("fullscreen", &on.to_string());
@@ -187,6 +192,9 @@ impl Settings {
     }
     pub fn set_steam_prompt_dismissed(&mut self, dismissed: bool) {
         self.put("steamPromptDismissed", &dismissed.to_string());
+    }
+    pub fn set_onboarding_completed(&mut self, completed: bool) {
+        self.put("onboardingCompleted", &completed.to_string());
     }
 
     /// Remembered non-default audio and subtitle track preferences for a series.

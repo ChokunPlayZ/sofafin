@@ -136,6 +136,33 @@ fn code(code: Code) -> String {
 }
 
 #[test]
+fn onboarding_screens_render_all_steps() {
+    isolated(|| {
+        let stage = Stage::with_settings(
+            |request| FakeNetwork::json(fixture::respond(request)),
+            |settings| {
+                settings.put("server", "");
+            },
+        );
+        let mut ui = Ui::new(1280, 800, stage);
+        assert_eq!(ui.state().get_page(), Page::Onboarding);
+        ui.shoot("onboarding-welcome");
+        ui.press(Key::Down);
+        ui.press(Key::Accept);
+        assert_eq!(ui.state().get_onboarding().step, 1);
+        ui.shoot("onboarding-prefs");
+        ui.press(Key::Down);
+        ui.press(Key::Down);
+        ui.press(Key::Down);
+        ui.press(Key::Accept);
+        assert_eq!(ui.state().get_onboarding().step, 2);
+        ui.shoot("onboarding-controls");
+        ui.press(Key::Accept);
+        assert_eq!(ui.state().get_page(), Page::SignIn);
+    });
+}
+
+#[test]
 fn sign_in_with_the_keyboard() {
     isolated(|| {
         let mut ui = Ui::new(1280, 800, Stage::new(|request| FakeNetwork::json(fixture::respond(request))));

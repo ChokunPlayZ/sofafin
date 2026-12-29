@@ -5,7 +5,7 @@ import "fonts/HankenGrotesk-Bold.ttf";
 import { Page, State, Zone } from "types.slint";
 import { Theme } from "theme.slint";
 import { Highlight, Label, MenuRow } from "widgets.slint";
-import { Backdrop, HintBar, HomePage, LibraryPage, SettingsPage, SignInPage, TitlePage, TopBar } from "browse.slint";
+import { Backdrop, HintBar, HomePage, LibraryPage, OnboardingPage, SettingsPage, SignInPage, TitlePage, TopBar } from "browse.slint";
 import { PlayerPage } from "player.slint";
 
 export * from "types.slint";
@@ -157,6 +157,7 @@ export component MainWindow inherits Window {
             if State.page == Page.title: TitlePage { }
             if State.page == Page.library: LibraryPage { }
             if State.page == Page.settings: SettingsPage { }
+            if State.page == Page.onboarding: OnboardingPage { }
             if State.page == Page.sign-in: SignInPage { }
         }
         if State.page == Page.player: PlayerPage {
