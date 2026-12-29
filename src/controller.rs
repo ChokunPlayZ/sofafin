@@ -112,6 +112,8 @@ enum Tag {
     Prebuffer { generation: u64, item_id: String, mode: String },
     Segments { generation: u64 },
     Chapters { generation: u64 },
+    PlaybackStopped,
+    RefreshHomeShelf { generation: u64, index: usize },
 }
 
 pub struct Controller {
@@ -153,6 +155,7 @@ pub struct Controller {
     play_generation: u64,
     resume_paused: bool,
     reported_start: bool,
+    reported_paused: bool,
     progress_due: Option<f64>,
     now: f64,
     segments: Vec<Segment>,
@@ -203,6 +206,7 @@ impl Controller {
             play_generation: 0,
             resume_paused: false,
             reported_start: false,
+            reported_paused: false,
             progress_due: None,
             now: 0.0,
             segments: Vec::new(),
@@ -328,14 +332,14 @@ impl Controller {
         }
         if self.progress_due.is_some_and(|due| now >= due) {
             self.progress_due = Some(now + PROGRESS_INTERVAL);
-            self.report("Playing/Progress");
+            self.report_progress("TimeUpdate");
         }
     }
 
     /// Ends the session and gives the final reports a bounded time to leave.
     pub fn shut_down(&mut self) {
-        self.stop_playback();
-        self.api.flush(Duration::from_secs(2));
+        self.stop_playback_inner(false);
+        self.api.flush(Duration::from_secs(5));
     }
 
     fn reply(&mut self, reply: Reply<Tag>) {
@@ -407,6 +411,19 @@ impl Controller {
                 let chapters = model::chapters(result, &self.api.images());
                 Rc::make_mut(&mut self.current).chapters = chapters;
                 self.refresh_segments();
+            }
+            Tag::PlaybackStopped => {
+                if !error.is_empty() {
+                    eprintln!("Sofafin: Could not report playback stop: {error}");
+                }
+            }
+            Tag::RefreshHomeShelf { generation, index }
+                if generation == self.generation && error.is_empty() && index < self.shelves.len() =>
+            {
+                self.shelves[index].items = self.items(result);
+                self.shelves[index].loading = false;
+                self.emit(Signal::Shelves);
+                self.emit(Signal::Changed);
             }
             _ => {}
         }
@@ -542,6 +559,10 @@ impl Controller {
     }
 
     pub fn home(&mut self, category: &str) {
+        self.load_home(category, false);
+    }
+
+    fn load_home(&mut self, category: &str, ordered: bool) {
         if !self.signed_in() {
             return;
         }
@@ -558,16 +579,29 @@ impl Controller {
         self.emit(Signal::Shelves);
         self.emit(Signal::Changed);
         self.api.get(&format!("Users/{}/Views", self.user_id), &[], Tag::Views { generation });
-        self.api.get(
-            &format!("Users/{}/Items/Resume", self.user_id),
-            &[("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS), ("MediaTypes", "Video")],
-            Tag::HomeShelf { generation, index: 0 },
-        );
-        self.api.get(
-            "Shows/NextUp",
-            &[("UserId", &self.user_id), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)],
-            Tag::HomeShelf { generation, index: 1 },
-        );
+        let resume_path = format!("Users/{}/Items/Resume", self.user_id);
+        let resume_query = [("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS), ("MediaTypes", "Video")];
+        let next_query = [("UserId", self.user_id.as_str()), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)];
+        if ordered {
+            self.api.get_ordered(&resume_path, &resume_query, Tag::HomeShelf { generation, index: 0 });
+            self.api.get_ordered("Shows/NextUp", &next_query, Tag::HomeShelf { generation, index: 1 });
+        } else {
+            self.api.get(&resume_path, &resume_query, Tag::HomeShelf { generation, index: 0 });
+            self.api.get("Shows/NextUp", &next_query, Tag::HomeShelf { generation, index: 1 });
+        }
+    }
+
+    /// Quietly refreshes Continue watching and Up next strictly after `Playing/Stopped`.
+    fn refresh_home_progress(&mut self) {
+        if !self.signed_in() || self.page.category != "Home" || self.shelves.len() < 2 {
+            return;
+        }
+        let generation = self.generation;
+        let resume_path = format!("Users/{}/Items/Resume", self.user_id);
+        let resume_query = [("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS), ("MediaTypes", "Video")];
+        let next_query = [("UserId", self.user_id.as_str()), ("Limit", "20"), ("IsMissing", "false"), ("Fields", FIELDS)];
+        self.api.get_ordered(&resume_path, &resume_query, Tag::RefreshHomeShelf { generation, index: 0 });
+        self.api.get_ordered("Shows/NextUp", &next_query, Tag::RefreshHomeShelf { generation, index: 1 });
     }
 
     fn views_loaded(&mut self, result: &Value, error: String) {
@@ -983,13 +1017,20 @@ impl Controller {
 
     fn player_event(&mut self, event: PlayerEvent) {
         match event {
-            PlayerEvent::Changed => self.prebuffer_next(),
+            PlayerEvent::Changed => {
+                if self.reported_start && self.player.active() && self.player.paused() != self.reported_paused {
+                    self.reported_paused = self.player.paused();
+                    self.progress_due = Some(self.now + PROGRESS_INTERVAL);
+                    self.report_progress(if self.reported_paused { "Pause" } else { "Unpause" });
+                }
+                self.prebuffer_next();
+            }
             PlayerEvent::Loaded => self.playback_loaded(),
             PlayerEvent::Ended if self.autoplay_next() => self.play_next(),
             PlayerEvent::Ended => {
-                self.stop_playback();
+                self.stop_playback_inner(false);
                 if self.page.category == "Home" {
-                    self.home("Home");
+                    self.load_home("Home", true);
                 }
             }
             PlayerEvent::Error(error) => {
@@ -1018,8 +1059,9 @@ impl Controller {
             self.player.select_subtitle(OFF);
         }
         self.reported_start = true;
+        self.reported_paused = self.player.paused();
         self.remember_series_tracks();
-        self.report("Playing");
+        self.report("Playing", None, None);
         self.progress_due = Some(self.now + PROGRESS_INTERVAL);
 
         let Some(server) = self.api.server() else { return };
@@ -1227,6 +1269,10 @@ impl Controller {
             self.begin_play(self.current.clone(), (target * TICKS) as i64, self.player.paused());
         } else {
             self.player.seek(target);
+            if self.reported_start {
+                self.progress_due = Some(self.now + PROGRESS_INTERVAL);
+                self.report_progress("TimeUpdate");
+            }
         }
         self.emit(Signal::Changed);
     }
@@ -1237,6 +1283,7 @@ impl Controller {
         }
         let Some(segment) = playback::active_segment(&self.segments, self.player.position()) else { return };
         if self.player.duration() > 0.0 && segment.end >= self.player.duration() {
+            self.player.mark_completed();
             self.stop_playback();
         } else {
             self.seek_relative(segment.end - self.player.position());
@@ -1244,48 +1291,72 @@ impl Controller {
     }
 
     pub fn stop_playback(&mut self) {
+        self.stop_playback_inner(true);
+    }
+
+    fn stop_playback_inner(&mut self, refresh_home: bool) {
         self.play_generation += 1;
         self.marker_generation += 1;
         self.segments.clear();
         self.server_segments.clear();
         self.negotiating = false;
         self.reset_next_episode();
-        self.finish_session();
+        let reported = self.finish_session();
         self.player.stop();
+        if reported && refresh_home {
+            self.refresh_home_progress();
+        }
         self.emit(Signal::Changed);
     }
 
-    fn report(&mut self, event: &str) {
+    fn report_progress(&mut self, event_name: &str) {
+        self.report("Playing/Progress", Some(event_name), None);
+    }
+
+    fn report(&mut self, event: &str, event_name: Option<&str>, tag: Option<Tag>) {
         if self.plan.session_id.is_empty() {
             return;
         }
         let track = |chosen: i64, key: &str| {
             if chosen == AUTOMATIC { integer(&self.plan.source, key).unwrap_or(OFF) } else { chosen }
         };
-        let body = json!({
+        let audio_index = track(self.options.audio, "DefaultAudioStreamIndex");
+        let subtitle_index = track(self.options.subtitle, "DefaultSubtitleStreamIndex");
+        let position_ticks = (self.player.position().max(0.0) * TICKS).round() as i64;
+        let mut body = json!({
             "ItemId": self.current.id,
             "MediaSourceId": self.plan.media_source_id,
             "PlaySessionId": self.plan.session_id,
             "PlayMethod": self.plan.method.map_or("", Method::name),
-            "PositionTicks": (self.player.position() * TICKS) as i64,
+            "PositionTicks": position_ticks,
             "IsPaused": self.player.paused(),
-            "AudioStreamIndex": track(self.options.audio, "DefaultAudioStreamIndex"),
-            "SubtitleStreamIndex": track(self.options.subtitle, "DefaultSubtitleStreamIndex"),
+            "SubtitleStreamIndex": subtitle_index,
             "CanSeek": true,
             "VolumeLevel": 100,
             "IsMuted": false,
         });
-        self.api.post(&format!("Sessions/{event}"), &body, None);
+        if audio_index >= 0 {
+            body["AudioStreamIndex"] = json!(audio_index);
+        }
+        if let Some(name) = event_name {
+            body["EventName"] = json!(name);
+        }
+        if event == "Playing/Stopped" {
+            body["Failed"] = json!(false);
+        }
+        self.api.post(&format!("Sessions/{event}"), &body, tag);
     }
 
-    fn finish_session(&mut self) {
+    fn finish_session(&mut self) -> bool {
         self.progress_due = None;
-        if std::mem::take(&mut self.reported_start) {
-            self.report("Playing/Stopped");
+        let reported = std::mem::take(&mut self.reported_start);
+        if reported {
+            self.report("Playing/Stopped", None, Some(Tag::PlaybackStopped));
             self.remember_position();
         }
         let plan = std::mem::take(&mut self.plan);
         self.stop_encoding(&plan);
+        reported
     }
 
     /// Shows the new resume point right away, by the rules Jellyfin applies to the report.

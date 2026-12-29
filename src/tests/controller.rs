@@ -451,6 +451,40 @@ fn progress_is_reported_and_remembered() {
 }
 
 #[test]
+fn pause_seek_eof_and_stop_report_accurate_progress() {
+    let mut stage = Stage::home();
+    let item = stage.shell.app.shelves()[0].items[0].clone();
+    stage.shell.app.play(&item, false, PlayOptions::default());
+    stage.run(0.1);
+    stage.loaded();
+    stage.at(120.0, 2400.0);
+
+    // Pausing immediately reports progress with EventName=Pause.
+    stage.mpv.push(Event::Pause(true));
+    stage.run(0.05);
+    let last_progress = stage.network.last("Playing/Progress").unwrap().json();
+    assert_eq!((&last_progress["EventName"], &last_progress["IsPaused"]), (&json!("Pause"), &json!(true)));
+    assert_eq!(last_progress["PositionTicks"], 1_200_000_000i64);
+
+    // Seeking immediately updates position and reports progress.
+    stage.shell.app.seek_relative(300.0);
+    let after_seek = stage.network.last("Playing/Progress").unwrap().json();
+    assert_eq!((&after_seek["EventName"], &after_seek["PositionTicks"]), (&json!("TimeUpdate"), &json!(4_200_000_000i64)));
+
+    // Negative mpv time-pos is clamped to 0.
+    stage.mpv.push(Event::Position(-0.5));
+    stage.run(0.05);
+    assert_eq!(stage.shell.app.player.position(), 0.0);
+
+    // Natural EOF reports full runtime on Playing/Stopped with Failed=false.
+    stage.shell.app.cancel_next();
+    stage.mpv.push(Event::EndOfFile { failed: false });
+    stage.run(0.05);
+    let stopped = stage.network.last("Playing/Stopped").unwrap().json();
+    assert_eq!((&stopped["PositionTicks"], &stopped["Failed"]), (&json!(24_000_000_000i64), &json!(false)));
+}
+
+#[test]
 fn next_episode_starts_automatically_or_on_request() {
     for automatic in [true, false] {
         let mut stage = Stage::home();

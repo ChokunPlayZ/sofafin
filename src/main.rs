@@ -12,7 +12,31 @@ use sofafin::ui::MainWindow;
 use sofafin::update::{self, Updater};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Catches SIGTERM / SIGINT on Unix (e.g. Steam / gamescope "Exit Game") so playback
+/// stop reports are flushed to Jellyfin before the process exits.
+fn install_signal_handlers() {
+    #[cfg(unix)]
+    {
+        const SIGINT: std::ffi::c_int = 2;
+        const SIGTERM: std::ffi::c_int = 15;
+        unsafe extern "C" {
+            fn signal(sig: std::ffi::c_int, handler: extern "C" fn(std::ffi::c_int)) -> usize;
+        }
+        extern "C" fn on_signal(_sig: std::ffi::c_int) {
+            QUIT_REQUESTED.store(true, Ordering::Relaxed);
+        }
+        // SAFETY: `on_signal` only sets an atomic flag, which is async-signal-safe.
+        unsafe {
+            signal(SIGINT, on_signal);
+            signal(SIGTERM, on_signal);
+        }
+    }
+}
 
 const HELP: &str = "\
 Native, controller-first Jellyfin client for Steam Deck and gamescope.
@@ -72,6 +96,7 @@ fn usage(error: &str) -> ExitCode {
 }
 
 fn run(options: &Options) -> Result<(), String> {
+    install_signal_handlers();
     let _ = slint::set_xdg_app_id("moe.ckl.sofafin");
     update::cleanup_old_binary();
     let settings = Settings::open();
@@ -95,6 +120,10 @@ fn run(options: &Options) -> Result<(), String> {
     let timer = slint::Timer::default();
     let ticking = app.clone();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
+        if QUIT_REQUESTED.load(Ordering::Relaxed) {
+            let _ = slint::quit_event_loop();
+            return;
+        }
         ticking.borrow_mut().tick(started.elapsed().as_secs_f64());
     });
     let result = window.run().map_err(|error| error.to_string());

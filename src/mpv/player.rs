@@ -233,7 +233,13 @@ impl Player {
         self.active && !self.file_loading && self.fully_buffered
     }
     pub fn position(&self) -> f64 {
-        self.position + self.offset
+        (self.position + self.offset).max(0.0)
+    }
+    /// Marks the current position at the end of the file before stopping (e.g. skipping final credits).
+    pub fn mark_completed(&mut self) {
+        if self.duration > 0.0 {
+            self.position = self.position.max((self.duration - self.offset).max(0.0));
+        }
     }
     pub fn duration(&self) -> f64 {
         self.duration
@@ -418,8 +424,11 @@ impl Player {
         self.fully_buffered = false;
         self.seek_generation += 1;
         self.pending_seek = Some(self.seek_generation);
-        let target = format!("{:.3}", (seconds - self.offset).max(0.0));
-        if !self.mpv.command(&["seek", &target, "absolute+exact"], self.seek_generation) {
+        let target_raw = (seconds - self.offset).max(0.0);
+        let target = format!("{target_raw:.3}");
+        if self.mpv.command(&["seek", &target, "absolute+exact"], self.seek_generation) {
+            self.position = target_raw;
+        } else {
             self.pending_seek = None;
             self.seek_loading = false;
         }
@@ -597,6 +606,9 @@ impl Player {
         self.pending_seek = None;
         self.network_speed = None;
         if !failed {
+            if self.duration > 0.0 {
+                self.position = self.position.max((self.duration - self.offset).max(0.0));
+            }
             return PlayerEvent::Ended;
         }
         self.clear_prefetch();

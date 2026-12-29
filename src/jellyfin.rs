@@ -81,16 +81,28 @@ impl<T> Client<T> {
     }
 
     pub fn get(&mut self, path: &str, query: &[(&str, &str)], tag: T) {
-        self.send(Method::Get, path, query, Vec::new(), Some(tag));
+        self.send(Method::Get, path, query, Vec::new(), Some(tag), false);
+    }
+    /// Sends a GET on the ordered lane so it runs strictly after queued playback reports.
+    pub fn get_ordered(&mut self, path: &str, query: &[(&str, &str)], tag: T) {
+        self.send(Method::Get, path, query, Vec::new(), Some(tag), true);
     }
     pub fn post(&mut self, path: &str, body: &Value, tag: Option<T>) {
-        self.send(Method::Post, path, &[], body.to_string().into_bytes(), tag);
+        self.send(Method::Post, path, &[], body.to_string().into_bytes(), tag, false);
     }
     pub fn delete(&mut self, path: &str, query: &[(&str, &str)], tag: Option<T>) {
-        self.send(Method::Delete, path, query, Vec::new(), tag);
+        self.send(Method::Delete, path, query, Vec::new(), tag, false);
     }
 
-    fn send(&mut self, method: Method, path: &str, query: &[(&str, &str)], body: Vec<u8>, tag: Option<T>) {
+    fn send(
+        &mut self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Vec<u8>,
+        tag: Option<T>,
+        force_ordered: bool,
+    ) {
         let Some(server) = &self.server else {
             self.unsent.extend(tag);
             return;
@@ -99,7 +111,7 @@ impl<T> Client<T> {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let ordered = path.starts_with("Sessions/") || path.starts_with("Videos/ActiveEncodings");
+        let ordered = force_ordered || path.starts_with("Sessions/") || path.starts_with("Videos/ActiveEncodings");
         self.next_id += 1;
         self.pending.insert(self.next_id, tag);
         let authorization = self.authorization();
