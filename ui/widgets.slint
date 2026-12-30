@@ -146,6 +146,7 @@ export component CardView inherits Rectangle {
     in property <Shape> shape;
     in property <bool> focused;
     callback clicked;
+    callback held;
 
     out property <length> picture-width: shape == Shape.wide ? 277px : shape == Shape.poster ? 156px : shape == Shape.grid ? 144px : 132px;
     out property <length> picture-height: shape == Shape.wide ? 156px : shape == Shape.poster ? 234px : shape == Shape.grid ? 216px : 132px;
@@ -251,7 +252,17 @@ export component CardView inherits Rectangle {
         font-size: 15px;
         horizontal-alignment: root.person ? center : left;
     }
-    TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.held(); }
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: touch.pressed && !State.menu-open;
+        triggered => { root.held(); }
+    }
 }
 
 // A heading and a strip of cards or tabs.
@@ -298,6 +309,7 @@ export component RowView inherits Rectangle {
                 shape: root.shelf.shape;
                 focused: root.active && State.index == card.index;
                 clicked => { State.clicked(Zone.row, root.number, card.index); }
+                held => { State.held(Zone.row, root.number, card.index); }
             }
         }
         if root.shelf.shape == Shape.tabs: HorizontalLayout {

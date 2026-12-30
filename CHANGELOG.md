@@ -7,6 +7,8 @@ Notable user-visible changes are recorded here.
 ### Added
 
 - Home and title pages show a title's logo instead of its name when Jellyfin has one.
+- Hold A / Enter on a title, or press it for long or right-click it, for a menu to play,
+  restart, favorite, or mark it watched without opening its page.
 
 ### Fixed
 

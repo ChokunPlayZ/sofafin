@@ -89,6 +89,8 @@ pub enum Dialog {
     Exit,
     SignOut,
     Sort,
+    /// What can be done with a title, opened by holding the select button on it.
+    Item,
     /// Playback choices made before starting a title.
     Options,
     Quality,
@@ -102,6 +104,21 @@ pub enum Dialog {
     Update,
     UpdateReady,
     SteamPrompt,
+}
+
+/// The select button, while it is over a title. Opening the title waits until it is let go,
+/// because holding it opens a menu.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Hold {
+    #[default]
+    None,
+    Waiting {
+        since: f64,
+        focus: Focus,
+        item: String,
+    },
+    /// The menu has opened, and the button is still down.
+    Opened,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -202,6 +219,8 @@ const BITRATES: [i64; 6] = [4_000_000, 8_000_000, 20_000_000, 40_000_000, 80_000
 /// Libraries smaller than this are quicker to scroll than to filter by letter.
 const LETTERS_FROM: usize = 40;
 const SEARCH_DELAY: f64 = 0.35;
+/// Seconds to hold the select button for a title's menu. Pointers wait as long, in `CardView`.
+const HOLD_TIME: f64 = 0.5;
 /// Three lines of dialog text.
 const TEXT_STEP: f32 = 66.0;
 pub const GRID_PITCH: f32 = 164.0;
@@ -235,6 +254,9 @@ pub struct Shell {
     awaiting_content: bool,
     /// When to search for what has been typed.
     search_due: Option<f64>,
+    hold: Hold,
+    /// The title that `Dialog::Item` is about.
+    menu_item: Option<Rc<Item>>,
     effects: Vec<Effect>,
     pub update_offer: Option<UpdateOffer>,
     pub update_progress: UpdateProgress,
@@ -272,6 +294,8 @@ impl Shell {
             settings_return: None,
             awaiting_content: true,
             search_due: None,
+            hold: Hold::None,
+            menu_item: None,
             effects: Vec::new(),
             update_offer: None,
             update_progress: UpdateProgress::Idle,
@@ -329,6 +353,16 @@ impl Shell {
             self.run_search();
         }
         self.settle();
+        if let Hold::Waiting { since, .. } = &self.hold
+            && now - since >= HOLD_TIME
+        {
+            changed = true;
+            let item = self.held_item();
+            self.hold = Hold::Opened;
+            if let Some(item) = item {
+                self.open_item_menu(item);
+            }
+        }
         if self.screen == Screen::Player {
             self.tick_player();
         }
@@ -611,6 +645,58 @@ impl Shell {
             _ if !self.popups.is_empty() => self.popup_key(key),
             _ if self.screen == Screen::Player => self.player_key(key, repeat),
             _ => self.browse_key(key),
+        }
+        self.settle();
+    }
+
+    /// A button or key goes down. On a title, the select button acts when it is let go.
+    pub fn press(&mut self, key: Key, repeat: bool) {
+        if key == Key::Accept {
+            self.settle();
+            let item = self.item_with_menu();
+            if repeat && (self.hold != Hold::None || item.is_some()) {
+                return;
+            }
+            self.hold = Hold::None;
+            if let Some(item) = item {
+                self.hold = Hold::Waiting { since: self.now, focus: self.focus, item: item.id.clone() };
+                return;
+            }
+        } else if self.hold != Hold::Opened {
+            self.hold = Hold::None;
+        }
+        self.key(key, repeat);
+    }
+
+    /// The select button is let go.
+    pub fn release(&mut self) {
+        let item = self.held_item();
+        self.hold = Hold::None;
+        if item.is_some() {
+            self.key(Key::Accept, false);
+        }
+    }
+
+    pub fn cancel_hold(&mut self) {
+        self.hold = Hold::None;
+    }
+
+    /// The title the select button went down on, if it is still under the focus.
+    fn held_item(&self) -> Option<Rc<Item>> {
+        let Hold::Waiting { focus, item: id, .. } = &self.hold else { return None };
+        self.item_with_menu().filter(|item| self.focus == *focus && item.id == *id)
+    }
+
+    /// A pointer held on a title, or its second button.
+    pub fn hold(&mut self, zone: Zone, row: usize, index: usize) {
+        self.settle();
+        let target = Focus::new(zone, row, index);
+        if self.popups.is_empty() && self.screen != Screen::Player && index < self.zone_len(target) {
+            self.focus = target;
+            self.follow_focus();
+            if let Some(item) = self.item_with_menu() {
+                self.open_item_menu(item);
+            }
         }
         self.settle();
     }
@@ -1096,6 +1182,50 @@ impl Shell {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// The focused title, if holding the select button opens a menu for it.
+    pub fn item_with_menu(&self) -> Option<Rc<Item>> {
+        let folder = |item: &Item| matches!(item.kind.as_str(), "CollectionFolder" | "Folder");
+        self.focused_item().filter(|item| self.popups.is_empty() && !folder(item))
+    }
+
+    fn open_item_menu(&mut self, item: Rc<Item>) {
+        self.menu_item = Some(item);
+        self.open_dialog(Dialog::Item);
+    }
+
+    /// The choices in the menu of a title.
+    pub fn item_actions(&self) -> Vec<Action> {
+        let Some(item) = &self.menu_item else { return Vec::new() };
+        let mut actions = Vec::new();
+        if item.playable {
+            actions.push(Action::Play);
+            if item.progress > 0.0 {
+                actions.push(Action::Restart);
+            }
+        }
+        actions.extend([Action::Details, Action::Favorite, Action::Watched]);
+        let here = self.titles.last().is_some_and(|page| page.item.id == item.series_id);
+        if item.is_episode() && !item.series_id.is_empty() && !here {
+            actions.push(Action::Series);
+        }
+        actions
+    }
+
+    fn item_action(&mut self, action: Action) {
+        let Some(item) = self.menu_item.take() else { return };
+        match action {
+            Action::Play | Action::Restart if self.screen == Screen::Title => self.play(&item, action == Action::Play),
+            Action::Play | Action::Restart => {
+                self.app.play(&item, action == Action::Play, PlayOptions::default());
+            }
+            Action::Details => self.open_title(&item),
+            Action::Favorite => self.app.set_favorite(&item.id, !item.favorite),
+            Action::Watched => self.app.set_played(&item.id, !item.played),
+            Action::Series => self.open_title(&Item::series(&item.series_id, &item.series_name)),
+            Action::Episodes | Action::Browse | Action::Options => {}
         }
     }
 
@@ -1650,6 +1780,7 @@ impl Shell {
             Dialog::Exit => (tr.exit_title.into(), String::new()),
             Dialog::SignOut => (format!("{} {}?", tr.sign_out_prefix, self.app.username()), String::new()),
             Dialog::Sort => (tr.sort_by.into(), String::new()),
+            Dialog::Item => self.menu_item.as_ref().map(|item| format::playing(item)).unwrap_or_default(),
             Dialog::Options => {
                 // The streams can be a long list, which has its own dialog.
                 let info = self.option_source().and_then(|source| source.media_info.lines().next());
@@ -1719,6 +1850,21 @@ impl Shell {
             Dialog::SteamPrompt => vec![action(tr.add_to_steam), action(tr.not_now), action(tr.dont_show_again)],
             Dialog::Sort => {
                 SORTS.iter().map(|&sort| option(tr.sort_label(sort).into(), sort == self.app.sort())).collect()
+            }
+            Dialog::Item => {
+                let Some(item) = &self.menu_item else { return Vec::new() };
+                let label = |shown: &Action| match shown {
+                    Action::Play if item.progress > 0.0 => tr.resume,
+                    Action::Play => tr.play,
+                    Action::Restart => tr.restart,
+                    Action::Favorite if item.favorite => tr.remove_favorite,
+                    Action::Favorite => tr.add_favorite,
+                    Action::Watched if item.played => tr.mark_unwatched,
+                    Action::Watched => tr.mark_watched,
+                    Action::Series => tr.go_to_series,
+                    _ => tr.more_info,
+                };
+                self.item_actions().iter().map(|shown| action(label(shown))).collect()
             }
             Dialog::Quality => {
                 let current = self.app.options().quality;
@@ -1876,6 +2022,14 @@ impl Shell {
         match dialog {
             Dialog::Options if index < self.option_rows().len() => return self.adjust_option(index, 1, true),
             Dialog::Options if index == self.option_rows().len() => return self.open_dialog(Dialog::Info),
+            Dialog::Item => {
+                let action = self.item_actions().get(index).copied();
+                self.close_popup();
+                if let Some(action) = action {
+                    self.item_action(action);
+                }
+                return;
+            }
             Dialog::Quality if index == QUALITIES.len() => {
                 self.player.stats = !self.player.stats;
                 return;

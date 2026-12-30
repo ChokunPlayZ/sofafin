@@ -51,6 +51,10 @@ pub enum Output {
         key: Key,
         repeat: bool,
     },
+    /// The select button was let go.
+    Released,
+    /// The controller went away with the select button held.
+    Cancelled,
     /// Horizontal stick position for scrubbing, -1 to 1.
     Axis(f64),
 }
@@ -78,6 +82,9 @@ impl Mapper {
     pub fn event(&mut self, event: PadEvent, now: f64, active: bool, out: &mut Vec<Output>) {
         match event {
             PadEvent::Changed => {
+                if self.held.iter().any(|(key, _)| *key == Key::Accept) {
+                    out.push(Output::Cancelled);
+                }
                 self.held.clear();
                 (self.x, self.y) = (0, 0);
                 self.set_axis(0.0, out);
@@ -129,6 +136,9 @@ impl Mapper {
                 out.push(Output::Key { key, repeat: false });
             }
         } else if !down {
+            if held && active && key == Key::Accept {
+                out.push(Output::Released);
+            }
             self.held.retain(|(k, _)| *k != key);
         }
     }
@@ -191,6 +201,10 @@ mod tests {
         assert_eq!(pad.tick(0.40), []);
         assert_eq!(pad.tick(0.46), [again(Key::Down)]);
         assert_eq!(pad.event(PadEvent::Button(Key::Down, false), 0.5), []);
+        assert_eq!(pad.event(PadEvent::Button(Key::Accept, false), 0.5), [Output::Released]);
+        assert_eq!(pad.event(PadEvent::Button(Key::Accept, false), 0.5), []);
+        pad.event(PadEvent::Button(Key::Accept, true), 0.5);
+        assert_eq!(pad.event(PadEvent::Changed, 0.6), [Output::Cancelled]);
         assert_eq!(pad.tick(2.0), []);
     }
 

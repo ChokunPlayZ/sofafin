@@ -355,6 +355,7 @@ export component LibraryPage inherits Rectangle {
                 shape: Shape.grid;
                 focused: State.zone == Zone.grid && State.index == card.index;
                 clicked => { State.clicked(Zone.grid, 0, card.index); }
+                held => { State.held(Zone.grid, 0, card.index); }
             }
         }
     }

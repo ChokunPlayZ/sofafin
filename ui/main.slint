@@ -257,6 +257,10 @@ export component MainWindow inherits Window {
 
     keys := FocusScope {
         key-pressed(event) => { State.key(event.text, event.repeat, false) ? accept : reject }
+        key-released(event) => {
+            State.key-released(event.text);
+            reject
+        }
 
         TouchArea {
             scroll-event(event) => {

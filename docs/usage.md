@@ -52,6 +52,7 @@ missing themes are ignored.
 | --- | --- | --- |
 | D-pad / left stick | Arrow keys | Move focus; preview a seek while the video/timeline has focus |
 | A | Enter | Activate selection; pause/resume when video has focus |
+| Hold A | Hold Enter | Menu of the focused title while browsing (also a long press or right click) |
 | A in a field | F2 | Request Steam keyboard |
 | B | Escape | Back, dismiss dialog/controls, cancel seek, or stop confirmation |
 | X | Space | Pause / resume video; open the focused title's page while browsing |

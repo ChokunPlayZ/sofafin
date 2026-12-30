@@ -281,6 +281,51 @@ fn search_waits_for_a_pause_in_typing() {
 }
 
 #[test]
+fn holding_select_opens_a_menu_for_the_title() {
+    let mut stage = Stage::home();
+    // A short press opens the title when it is let go.
+    stage.shell.press(Key::Accept, false);
+    stage.run(0.2);
+    assert_eq!((stage.shell.screen(), stage.shell.dialog()), (Screen::Home, None));
+    stage.shell.release();
+    assert_eq!(stage.shell.screen(), Screen::Title);
+    stage.press(Key::Back);
+
+    // Holding opens the menu once, and neither repeats nor letting go choose from it.
+    stage.shell.press(Key::Accept, false);
+    stage.run(0.6);
+    assert_eq!(stage.shell.dialog(), Some(Dialog::Item));
+    stage.shell.press(Key::Accept, true);
+    stage.shell.release();
+    stage.run(1.0);
+    assert_eq!((stage.shell.screen(), stage.shell.popups.len()), (Screen::Home, 1));
+    let labels: Vec<_> = stage.shell.menu_items().iter().map(|item| item.label.to_string()).collect();
+    assert_eq!(labels, ["Resume", "Restart", "More info", "Add to favorites", "Mark watched", "Go to series"]);
+    stage.keys(&[Key::Down, Key::Down, Key::Down]);
+    stage.shell.press(Key::Accept, false);
+    stage.shell.release();
+    stage.run(0.1);
+    assert_eq!((stage.shell.dialog(), requests(&stage, "/FavoriteItems/s1e3")), (None, 1));
+
+    // Moving on, or losing the window, forgets the button.
+    stage.shell.press(Key::Accept, false);
+    stage.shell.press(Key::Right, false);
+    stage.run(1.0);
+    stage.shell.release();
+    stage.shell.press(Key::Accept, false);
+    stage.shell.cancel_hold();
+    stage.run(1.0);
+    stage.shell.release();
+    assert_eq!((stage.shell.screen(), stage.shell.dialog()), (Screen::Home, None));
+
+    // Playing from the menu.
+    stage.press(Key::Left);
+    stage.shell.hold(Zone::Row, 0, 0);
+    stage.press(Key::Accept);
+    assert_eq!(stage.shell.screen(), Screen::Player);
+}
+
+#[test]
 fn title_pages_stack_and_restore_focus() {
     let mut stage = Stage::home();
     stage.press(Key::Accept);

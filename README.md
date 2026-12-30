@@ -77,6 +77,7 @@ Steam Input template, and use `--fullscreen`. See [Steam Deck setup](docs/instal
 | --- | --- | --- |
 | D-pad / left stick | Arrows | Move focus; preview a seek in the player |
 | A | Enter | Select; pause when the video has focus |
+| Hold A | Hold Enter | Menu of the focused title while browsing |
 | A in a text field | F2 | Open Steam keyboard |
 | B | Escape | Back, dismiss controls, cancel a seek, or confirm stopping |
 | X | Space | Pause / resume; details of the focused title while browsing |

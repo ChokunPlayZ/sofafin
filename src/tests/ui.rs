@@ -439,6 +439,49 @@ fn pointer_reaches_what_it_points_at() {
 }
 
 #[test]
+fn holding_opens_a_menu_with_any_device() {
+    isolated(|| {
+        let mut ui = Ui::new(1280, 800, Stage::home());
+        let menu = |ui: &Ui| ui.shell(|shell| (shell.screen(), shell.dialog()));
+        let opened = (Screen::Home, Some(Dialog::Item));
+        // Enter, which repeats while it is held.
+        let enter = || slint::SharedString::from(code(Code::Return));
+        ui.screen.dispatch(WindowEvent::KeyPressed { text: enter() });
+        ui.run(0.6);
+        ui.screen.dispatch(WindowEvent::KeyPressRepeated { text: enter() });
+        ui.screen.dispatch(WindowEvent::KeyReleased { text: enter() });
+        ui.run(0.3);
+        assert_eq!(menu(&ui), opened);
+        ui.shoot("title-menu");
+        ui.press(Key::Back);
+
+        // A finger or mouse. Letting go does not close the menu or open the title.
+        ui.shoot("title-menu-closed");
+        let position = slint::LogicalPosition::new(500.0, 520.0);
+        let button = slint::platform::PointerEventButton::Left;
+        ui.screen.dispatch(WindowEvent::PointerMoved { position });
+        ui.screen.dispatch(WindowEvent::PointerPressed { position, button });
+        ui.run(0.3);
+        assert_eq!(menu(&ui), (Screen::Home, None));
+        ui.run(0.4);
+        assert_eq!(menu(&ui), opened);
+        ui.shoot("title-menu-pointer");
+        ui.screen.dispatch(WindowEvent::PointerReleased { position, button });
+        ui.run(0.7);
+        assert_eq!(menu(&ui), opened);
+        assert_eq!(ui.state().get_menu_title(), "Marrow");
+        ui.press(Key::Back);
+        ui.shoot("title-menu-closed");
+
+        let button = slint::platform::PointerEventButton::Right;
+        ui.screen.dispatch(WindowEvent::PointerPressed { position, button });
+        ui.screen.dispatch(WindowEvent::PointerReleased { position, button });
+        ui.run(0.3);
+        assert_eq!(menu(&ui), opened);
+    });
+}
+
+#[test]
 fn interface_fits_other_screens() {
     isolated(|| {
         let mut ui = Ui::new(1920, 1080, Stage::home());

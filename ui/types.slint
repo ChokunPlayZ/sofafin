@@ -247,8 +247,11 @@ export global State {
 
     pure callback picture(int) -> image;
     callback key(string, bool, bool) -> bool;
+    callback key-released(string);
     callback edited(int, string);
     callback clicked(Zone, int, int);
+    // Pressed for long, or with the second button.
+    callback held(Zone, int, int);
     callback clicked-away();
     callback wheel(length);
     callback seek(float, bool);

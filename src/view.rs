@@ -1341,6 +1341,9 @@ fn hints(shell: &Shell, screen: Screen) -> Vec<Hint> {
         hints[0].label = tr.play.into();
         hints.push(hint("X", "Space", tr.details));
     }
+    if shell.item_with_menu().is_some() {
+        hints.insert(1, hint("A", "Enter", tr.options_hold));
+    }
     match screen {
         Screen::Home | Screen::SignIn => hints.push(hint("B", "Esc", tr.exit)),
         Screen::Onboarding if shell.onboarding_step == 0 => hints.push(hint("B", "Esc", tr.exit)),

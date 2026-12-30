@@ -104,6 +104,8 @@ impl App {
             };
         }
         on!(on_key, |app, text, repeat, editing| app.keyboard(&text, repeat, editing));
+        on!(on_key_released, |app, text| app.key_released(&text));
+        on!(on_held, |app, zone, row, index| app.shell.hold(zone, row.max(0) as usize, index.max(0) as usize));
         on!(on_edited, |app, field, text| app.shell.edited(view::field(field), &text));
         on!(on_clicked, |app, zone, row, index| app.shell.click(zone, row.max(0) as usize, index.max(0) as usize));
         on!(on_clicked_away, |app| app.shell.click_away());
@@ -123,9 +125,15 @@ impl App {
             // Enter confirms the field, even while a gamepad is connected: Steam's keyboard
             // sends it, too.
             Some(field) if editing && key == Key::Accept => self.shell.submit(field),
-            _ => self.key(key, repeat),
+            _ => self.shell.press(key, repeat),
         }
         true
+    }
+
+    fn key_released(&mut self, text: &str) {
+        if input::keyboard(text, false) == Some(Key::Accept) {
+            self.shell.release();
+        }
     }
 
     pub fn key(&mut self, key: Key, repeat: bool) {
@@ -227,6 +235,10 @@ impl App {
             }
             Video::Failed if self.shell.app.player.active() => self.shell.app.player.renderer_failed(),
             _ => {}
+        }
+        if !self.view.window().get_active() {
+            // The button can be let go without anyone hearing of it.
+            self.shell.cancel_hold();
         }
         self.dirty |= self.shell.tick(now);
         for effect in self.shell.effects() {
@@ -407,7 +419,9 @@ fn deliver(shell: &mut Shell, output: Vec<Output>) -> bool {
     let any = !output.is_empty();
     for event in output {
         match event {
-            Output::Key { key, repeat } => shell.key(key, repeat),
+            Output::Key { key, repeat } => shell.press(key, repeat),
+            Output::Released => shell.release(),
+            Output::Cancelled => shell.cancel_hold(),
             Output::Axis(axis) => shell.stick(axis),
         }
     }
