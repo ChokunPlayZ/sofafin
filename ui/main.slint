@@ -228,7 +228,12 @@ export component MainWindow inherits Window {
         || (State.page == Page.library && State.searching && State.zone == Zone.tools));
     // False while another window has the keyboard.
     out property <bool> active: self.editing ? State.active-field >= 0 : keys.has-focus;
-    changed editing => { if (!self.editing) { keys.focus(); } }
+    changed editing => {
+        if (!self.editing) {
+            keys.focus();
+            State.active-field = -1;
+        }
+    }
 
     property <float> turn: State.page-drawn ? 1 : 0;
     animate turn { duration: Theme.fade; easing: ease-out; }

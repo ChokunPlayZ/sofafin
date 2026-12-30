@@ -666,6 +666,9 @@ impl Shell {
         self.awaiting_content = false;
         self.settle();
         self.focus = Focus::new(Zone::Tools, 0, 0);
+        if self.gamepad {
+            self.effects.push(Effect::OpenKeyboard);
+        }
     }
 
     pub fn open_settings(&mut self) {

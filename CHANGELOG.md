@@ -4,6 +4,11 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed the search field ignoring the controller: B goes back and A opens Steam's keyboard
+  again. Opening search with a controller connected now also shows the keyboard right away.
+
 ## 0.2.1 - 2026-12-30
 
 ### Added

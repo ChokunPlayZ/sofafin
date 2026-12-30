@@ -56,6 +56,8 @@ pub struct App {
     inhibitor: Inhibitor,
     video: Rc<Cell<Video>>,
     wheel: f32,
+    /// Steam's keyboard was asked for, and opens once the text field is on screen.
+    keyboard_wanted: bool,
     now: f64,
     /// State changed since the window was last updated.
     dirty: bool,
@@ -78,6 +80,7 @@ impl App {
             inhibitor: Inhibitor::new(),
             video: Rc::default(),
             wheel: 0.0,
+            keyboard_wanted: false,
             now: 0.0,
             dirty: true,
             updated: 0.0,
@@ -232,7 +235,7 @@ impl App {
                     let _ = slint::quit_event_loop();
                 }
                 Effect::SetFullscreen(on) => self.view.window().window().set_fullscreen(on),
-                Effect::OpenKeyboard => self.view.locate_field(),
+                Effect::OpenKeyboard => self.keyboard_wanted = true,
                 Effect::CheckUpdates { manual } => match &mut self.updater {
                     Some(updater) => updater.check(manual),
                     None => self.shell.update_checked(
@@ -264,6 +267,14 @@ impl App {
         }
         let player = &self.shell.app.player;
         self.inhibitor.set(player.active() && !player.paused());
+        if self.keyboard_wanted {
+            let field = self.shell.field();
+            let ready = field.is_some_and(|field| self.view.field_active(field));
+            if ready {
+                self.view.locate_field();
+            }
+            self.keyboard_wanted = field.is_some() && !ready;
+        }
         self.dirty |= self.view.fit(&mut self.shell);
         self.dirty |= self.view.poll_images(now);
         self.shell.text_overflow = self.view.text_overflow();

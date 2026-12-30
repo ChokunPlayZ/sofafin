@@ -11,7 +11,7 @@ use crate::testing::FakeNetwork;
 use crate::ui::{MainWindow, Page, State, Zone};
 use slint::platform::{Key as Code, WindowEvent};
 use slint::{ComponentHandle, Model};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -587,5 +587,33 @@ sofafin --fullscreen
         ui.shoot("update-markdown-scrolled");
         ui.press(Key::PreviousTab);
         assert!(ui.state().get_menu_scroll() < scrolled, "PreviousTab/LB should scroll back up");
+    });
+}
+
+#[test]
+fn a_gamepad_reaches_the_search_field() {
+    isolated(|| {
+        let mut ui = Ui::new(1280, 800, Stage::home());
+        // Stands in for Steam's keyboard, which is told where the field is.
+        let located = Rc::new(Cell::new(0));
+        let count = located.clone();
+        ui.state().on_located(move |_, _, width, _| {
+            assert!(width > 0.0);
+            count.set(count.get() + 1);
+        });
+        ui.app.borrow_mut().shell.gamepad = true;
+        for opened in 1..=2 {
+            ui.press(Key::Search);
+            // Drawing creates the field.
+            ui.shoot("search-gamepad");
+            // Gamepad events are dropped while the window is not active.
+            assert!(ui.window.get_active(), "the search field has the keyboard");
+            assert_eq!(located.get(), 2 * opened - 1, "opening search shows the keyboard");
+            ui.press(Key::Accept);
+            assert_eq!(located.get(), 2 * opened);
+            ui.press(Key::Back);
+            assert_eq!(ui.shell(Shell::screen), Screen::Home);
+            assert!(ui.window.get_active());
+        }
     });
 }

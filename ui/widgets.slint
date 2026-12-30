@@ -474,6 +474,8 @@ export component TextField inherits Rectangle {
         if (root.focused) {
             input.focus();
             input.set-selection-offsets(1000000, 1000000);
+            // A field that is focused as it appears never sees `has-focus` change.
+            if (input.has-focus) { State.active-field = root.field; }
         }
     }
     init => { root.follow(); }

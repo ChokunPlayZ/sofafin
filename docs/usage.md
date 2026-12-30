@@ -29,7 +29,8 @@ filters for favorites and watched status, and sorting by name, date added, or ra
 Sorted by name, a larger library has an A–Z index at its right edge: move right past the
 last poster, then choose a letter. Choosing it again shows everything.
 
-Y / F or the magnifying glass opens search, which updates as you type.
+Y / F or the magnifying glass opens search, which updates as you type. With a controller
+connected, Steam's keyboard opens along with it.
 
 Select a title to open its page, with artwork, ratings, genres, and overview. From there
 you can play, resume, or restart it, mark it as a favorite or watched, and choose

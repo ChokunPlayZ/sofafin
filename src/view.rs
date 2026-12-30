@@ -189,6 +189,11 @@ impl View {
         self.window.global::<State>().set_locate(self.locate);
     }
 
+    /// Whether this text field has the keyboard. A new one takes a moment to appear.
+    pub fn field_active(&self, field: shell::Field) -> bool {
+        self.window.global::<State>().get_active_field() == field as i32
+    }
+
     /// How much of the open dialog's text does not fit.
     pub fn text_overflow(&self) -> f32 {
         self.window.global::<State>().get_menu_overflow()
