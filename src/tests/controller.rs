@@ -284,6 +284,38 @@ fn favorite_and_watched_change_every_copy() {
 }
 
 #[test]
+fn a_series_without_episodes_is_not_watched() {
+    // What Jellyfin sends for a series whose episodes are all missing.
+    let mut stage = Stage::home_with(|request| {
+        let data = json!({ "Played": true, "UnplayedItemCount": 0, "IsFavorite": true });
+        if request.path().contains("/FavoriteItems/") {
+            return FakeNetwork::json(data);
+        }
+        let mut value = respond(request);
+        if request.path().ends_with("/Items") && request.param("ParentId") == "shows" {
+            value["Items"][0]["UserData"] = data;
+            value["Items"][0]["RecursiveItemCount"] = json!(0);
+        }
+        FakeNetwork::json(value)
+    });
+    let series = |stage: &Stage| {
+        let shelves = stage.shell.app.shelves();
+        shelves.iter().flat_map(|shelf| &shelf.items).find(|item| item.id == "series1").unwrap().clone()
+    };
+    assert!(sent(&stage, "/Items").iter().any(|request| request.param("Fields").contains("RecursiveItemCount")));
+    assert!(!series(&stage).played);
+    stage.shell.app.set_favorite("series1", true);
+    stage.run(0.1);
+    assert!(series(&stage).favorite && !series(&stage).played);
+
+    let images = crate::model::ImageUrls { server: Some(&SERVER.parse().unwrap()), token: "token" };
+    let mut value = fixture::series();
+    value["UserData"]["Played"] = json!(true);
+    value["RecursiveItemCount"] = json!(12);
+    assert!(Item::from_json(&value, &images).played, "a series that was watched keeps its mark");
+}
+
+#[test]
 fn theme_songs_follow_the_series_and_never_interrupt() {
     let missing = Rc::new(Cell::new(false));
     let gone = missing.clone();

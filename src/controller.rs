@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::time::Duration;
 use url::Url;
 
-const FIELDS: &str = "Overview,Genres,PrimaryImageAspectRatio,ParentId,ChildCount";
-const DETAIL_FIELDS: &str = "Overview,Genres,PrimaryImageAspectRatio,ParentId,ChildCount,\
+const FIELDS: &str = "Overview,Genres,PrimaryImageAspectRatio,ParentId,ChildCount,RecursiveItemCount";
+const DETAIL_FIELDS: &str = "Overview,Genres,PrimaryImageAspectRatio,ParentId,ChildCount,RecursiveItemCount,\
                              People,Studios,Taglines,Chapters,MediaStreams,MediaSources";
 const PROGRESS_INTERVAL: f64 = 10.0;
 /// Automatic, original, and the offered bitrates.
@@ -943,6 +943,8 @@ impl Controller {
         let mut position = data["PlaybackPositionTicks"].as_f64();
         if favorite {
             new_favorite = new_favorite.or(Some(value));
+            // Not what was changed, and "played" is wrong here for a series without episodes.
+            played = None;
         } else {
             played = played.or(Some(value));
             position = position.or(Some(0.0));

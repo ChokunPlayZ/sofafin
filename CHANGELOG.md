@@ -8,6 +8,8 @@ Notable user-visible changes are recorded here.
 
 - Fixed the search field ignoring the controller: B goes back and A opens Steam's keyboard
   again. Opening search with a controller connected now also shows the keyboard right away.
+- Series and seasons without any episodes no longer show a watched check mark, and marking a
+  title as a favorite no longer adds one.
 
 ## 0.2.1 - 2026-12-30
 

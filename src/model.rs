@@ -139,6 +139,10 @@ impl Item {
         let series_name = text(o, "SeriesName").to_string();
         let (season_number, episode_number) = (integer(o, "ParentIndexNumber"), integer(o, "IndexNumber"));
 
+        // Jellyfin calls a series or season played when nothing in it is unplayed, even if it
+        // has no episodes at all.
+        let empty = integer(o, "RecursiveItemCount") == Some(0);
+
         let tag = |name: &str| text(&o["ImageTags"], name);
         let hash = |kind: &str, tag: &str| o["ImageBlurHashes"][kind][tag].as_str().unwrap_or("").to_string();
         let fallback_aspect = if kind == "Episode" { 16.0 / 9.0 } else { 2.0 / 3.0 };
@@ -208,7 +212,7 @@ impl Item {
             collection_type: text(o, "CollectionType").to_string(),
             sources,
             trickplay: o["Trickplay"].clone(),
-            played: flag(data, "Played"),
+            played: flag(data, "Played") && !empty,
             favorite: flag(data, "IsFavorite"),
             rating: text(o, "OfficialRating").to_string(),
             community_rating: number(o, "CommunityRating"),
