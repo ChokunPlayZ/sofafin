@@ -105,7 +105,12 @@ impl App {
         }
         on!(on_key, |app, text, repeat, editing| app.keyboard(&text, repeat, editing));
         on!(on_key_released, |app, text| app.key_released(&text));
-        on!(on_held, |app, zone, row, index| app.shell.hold(zone, row.max(0) as usize, index.max(0) as usize));
+        on!(on_held, |app, zone, row, index| {
+            // Letting go in another window goes unnoticed.
+            if app.view.window().get_active() {
+                app.shell.hold(zone, row.max(0) as usize, index.max(0) as usize);
+            }
+        });
         on!(on_edited, |app, field, text| app.shell.edited(view::field(field), &text));
         on!(on_clicked, |app, zone, row, index| app.shell.click(zone, row.max(0) as usize, index.max(0) as usize));
         on!(on_clicked_away, |app| app.shell.click_away());

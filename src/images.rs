@@ -55,6 +55,8 @@ enum State {
 enum Outcome {
     Ready(RgbaImage),
     Failed,
+    /// It arrived, but is not worth showing. Asking again would not change that.
+    Rejected,
     Skipped,
 }
 
@@ -137,6 +139,9 @@ impl Images {
                 }
                 Outcome::Failed => {
                     self.entries.insert(key, State::Failed { at: now });
+                }
+                Outcome::Rejected => {
+                    self.entries.insert(key, State::Failed { at: f64::INFINITY });
                 }
                 Outcome::Skipped => {
                     if matches!(self.entries.get(&key), Some(State::Loading)) {
@@ -383,8 +388,10 @@ fn work(queue: &Queue, fetch: &Fetch, finished: &Sender<(Key, Outcome)>) {
             }
             continue;
         }
+        let arrived = bytes.is_some();
         let outcome = match bytes.and_then(|bytes| render(&bytes, key.1)) {
             Some(picture) => Outcome::Ready(picture),
+            None if arrived && key.1.contain => Outcome::Rejected,
             None => Outcome::Failed,
         };
         if finished.send((key, outcome)).is_err() {
@@ -530,6 +537,23 @@ mod tests {
         assert_eq!(picture.get_pixel(0, 0).0, [250, 250, 250, 255]);
         assert!(render(&logo([10, 10, 10]), size).is_none(), "black on a dark page");
         assert!(render(&png(8, 8, |_, _| [255, 255, 255, 0]), size).is_none(), "nothing to see");
+    }
+
+    #[test]
+    fn unreadable_logos_are_not_requested_again() {
+        let requests = Arc::new(Mutex::new(0));
+        let count = requests.clone();
+        let mut images = Images::with(Arc::new(move |_| {
+            *count.lock().unwrap() += 1;
+            Some(png(8, 8, |_, _| [5, 5, 5, 255]))
+        }));
+        let size = Size { width: 16, height: 16, radius: 0, contain: true };
+        for now in [0.0, 60.0, 600.0] {
+            images.poll(now);
+            assert_eq!(images.get(&art("dark", ""), size), 0);
+            settle(&mut images, now);
+        }
+        assert_eq!(*requests.lock().unwrap(), 1);
     }
 
     #[test]

@@ -252,16 +252,31 @@ export component CardView inherits Rectangle {
         font-size: 15px;
         horizontal-alignment: root.person ? center : left;
     }
+    // One press opens the menu at most once, and then does not count as a click as well.
+    property <bool> armed;
+    property <bool> opened;
     touch := TouchArea {
-        clicked => { root.clicked(); }
+        clicked => { if (!root.opened) { root.clicked(); } }
         pointer-event(event) => {
-            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.held(); }
+            if (event.kind == PointerEventKind.down) {
+                root.armed = event.button == PointerEventButton.left;
+                root.opened = false;
+                if (event.button == PointerEventButton.right) { root.held(); }
+            } else if (event.kind != PointerEventKind.move) {
+                root.armed = false;
+            }
         }
     }
     Timer {
         interval: 500ms;
-        running: touch.pressed && !State.menu-open;
-        triggered => { root.held(); }
+        // The area stays pressed when the pointer is dragged away from it.
+        running: root.armed && touch.pressed && touch.mouse-x >= 0 && touch.mouse-x <= touch.width
+            && touch.mouse-y >= 0 && touch.mouse-y <= touch.height;
+        triggered => {
+            root.armed = false;
+            root.opened = true;
+            root.held();
+        }
     }
 }
 

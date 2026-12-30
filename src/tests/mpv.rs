@@ -131,7 +131,7 @@ fn plays_pauses_seeks_and_selects_tracks() {
     wait(&mut player, &mut seen, "first track", |p, _| p.audio_track() == "ENG");
     let captions = folder.path().join("captions.srt");
     std::fs::write(&captions, "1\n00:00:00,000 --> 00:00:03,000\nTest subtitle\n").unwrap();
-    player.select_subtitle(crate::playback::AUTOMATIC);
+    player.select_subtitle(crate::playback::OFF);
     player.add_subtitle(&url(&captions), true, "Thai - External", "tha");
     wait(&mut player, &mut seen, "subtitles", |p, _| p.subtitle_track() == "Thai - External");
     player.select_subtitle(crate::playback::OFF);

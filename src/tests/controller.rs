@@ -288,7 +288,7 @@ fn a_series_without_episodes_is_not_watched() {
     // What Jellyfin sends for a series whose episodes are all missing.
     let mut stage = Stage::home_with(|request| {
         let data = json!({ "Played": true, "UnplayedItemCount": 0, "IsFavorite": true });
-        if request.path().contains("/FavoriteItems/") {
+        if request.path().contains("/FavoriteItems/") || request.path().contains("/PlayedItems/") {
             return FakeNetwork::json(data);
         }
         let mut value = respond(request);
@@ -307,6 +307,13 @@ fn a_series_without_episodes_is_not_watched() {
     stage.shell.app.set_favorite("series1", true);
     stage.run(0.1);
     assert!(series(&stage).favorite && !series(&stage).played);
+
+    // The answer is the same for either change.
+    for watched in [true, false] {
+        stage.shell.app.set_played("series1", watched);
+        stage.run(0.1);
+        assert_eq!(series(&stage).played, watched);
+    }
 
     let images = crate::model::ImageUrls { server: Some(&SERVER.parse().unwrap()), token: "token" };
     let mut value = fixture::series();
@@ -807,6 +814,7 @@ fn external_files_do_not_shift_the_tracks_that_play() {
     // English audio, and the external subtitle, which mpv is given separately.
     let options = PlayOptions { audio: 3, subtitle: 0, ..PlayOptions::default() };
     assert_eq!(chosen(options), (vec!["set aid 2".to_string()], true));
+    assert!(stage.mpv.has("set sid no"), "no other subtitle while the file loads");
 }
 
 #[test]

@@ -473,6 +473,34 @@ fn holding_opens_a_menu_with_any_device() {
         ui.press(Key::Back);
         ui.shoot("title-menu-closed");
 
+        // Closed with another device while the finger is still down.
+        ui.screen.dispatch(WindowEvent::PointerPressed { position, button });
+        ui.run(0.7);
+        assert_eq!(menu(&ui), opened);
+        ui.press(Key::Back);
+        ui.shoot("title-menu-closed");
+        ui.run(1.0);
+        ui.screen.dispatch(WindowEvent::PointerReleased { position, button });
+        ui.run(0.3);
+        assert_eq!(menu(&ui), (Screen::Home, None));
+        // Dragged away, or into another window.
+        ui.screen.dispatch(WindowEvent::PointerPressed { position, button });
+        let away = slint::LogicalPosition::new(1200.0, 300.0);
+        ui.screen.dispatch(WindowEvent::PointerMoved { position: away });
+        ui.run(1.0);
+        ui.screen.dispatch(WindowEvent::PointerReleased { position: away, button });
+        assert_eq!(menu(&ui), (Screen::Home, None));
+        ui.screen.dispatch(WindowEvent::PointerMoved { position });
+        ui.screen.dispatch(WindowEvent::PointerPressed { position, button });
+        ui.screen.dispatch(WindowEvent::WindowActiveChanged(false));
+        ui.run(1.0);
+        assert_eq!(menu(&ui), (Screen::Home, None));
+        ui.screen.dispatch(WindowEvent::WindowActiveChanged(true));
+        ui.run(1.0);
+        ui.screen.dispatch(WindowEvent::PointerReleased { position, button });
+        ui.run(0.3);
+        assert_eq!(menu(&ui), (Screen::Home, None));
+
         let button = slint::platform::PointerEventButton::Right;
         ui.screen.dispatch(WindowEvent::PointerPressed { position, button });
         ui.screen.dispatch(WindowEvent::PointerReleased { position, button });

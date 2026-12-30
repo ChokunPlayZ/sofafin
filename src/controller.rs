@@ -939,14 +939,12 @@ impl Controller {
         }
         // Some compatible servers return 204. Apply the confirmed action in that case.
         let mut new_favorite = data["IsFavorite"].as_bool();
-        let mut played = data["Played"].as_bool();
+        // Not from the answer: the server calls a series without episodes played, whatever changed.
+        let played = (!favorite).then_some(value);
         let mut position = data["PlaybackPositionTicks"].as_f64();
         if favorite {
             new_favorite = new_favorite.or(Some(value));
-            // Not what was changed, and "played" is wrong here for a series without episodes.
-            played = None;
         } else {
-            played = played.or(Some(value));
             position = position.or(Some(0.0));
         }
         self.update_items(id, |item| {
@@ -1084,7 +1082,9 @@ impl Controller {
         let subtitle = choice(self.options.subtitle, "DefaultSubtitleStreamIndex");
         if direct {
             self.player.select_audio(playback::file_stream(&self.plan.source, audio));
-            self.player.select_subtitle(playback::file_stream(&self.plan.source, subtitle));
+            // An external file is selected when it has loaded, below. Until then, show no other.
+            let in_file = playback::file_stream(&self.plan.source, subtitle);
+            self.player.select_subtitle(if subtitle >= 0 && in_file < 0 { OFF } else { in_file });
         } else if subtitle == OFF {
             self.player.select_subtitle(OFF);
         }
