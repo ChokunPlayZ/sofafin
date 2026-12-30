@@ -247,6 +247,24 @@ pub fn tracks(source: &Value, kind: &str) -> Vec<Track> {
         .collect()
 }
 
+/// Where a stream is inside the media file, given its Jellyfin index. Jellyfin also numbers
+/// external files, usually before the streams of the media file, which mpv does not count.
+/// An external stream is not in the file, so it gives [`AUTOMATIC`].
+pub fn file_stream(source: &Value, index: i64) -> i64 {
+    if index < 0 {
+        return index;
+    }
+    let external: Vec<i64> = list(source, "MediaStreams")
+        .iter()
+        .filter(|stream| flag(stream, "IsExternal"))
+        .filter_map(|stream| integer(stream, "Index"))
+        .collect();
+    if external.contains(&index) {
+        return AUTOMATIC;
+    }
+    index - external.iter().filter(|&&other| other < index).count() as i64
+}
+
 /// Identifying traits of a chosen audio or subtitle track, used to match across episodes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrackSignature {

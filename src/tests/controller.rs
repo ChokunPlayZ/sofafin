@@ -4,7 +4,7 @@ use super::fixture::{self, SERVER, Stage, episode, items, movie, respond};
 use crate::controller::{FILTERS, SORTS};
 use crate::http::Request;
 use crate::model::{Item, PlayOptions};
-use crate::mpv::player::Event;
+use crate::mpv::player::{Event, MpvTrack};
 use crate::playback::{AUTOMATIC, Method, OFF, SegmentKind};
 use crate::testing::{FakeNetwork, Fixture};
 use serde_json::{Value, json};
@@ -763,6 +763,53 @@ fn negative_resume_points_start_at_the_beginning() {
 }
 
 #[test]
+fn external_files_do_not_shift_the_tracks_that_play() {
+    // Jellyfin numbers an external subtitle before the streams inside the file.
+    let mut stage = Stage::home_with(|request| {
+        let mut value = respond(request);
+        if request.path().ends_with("PlaybackInfo") {
+            let source = &mut value["MediaSources"][0];
+            source["DefaultAudioStreamIndex"] = json!(2);
+            source["DefaultSubtitleStreamIndex"] = json!(5);
+            source["MediaStreams"] = json!([
+                { "Type": "Subtitle", "Index": 0, "Language": "tha", "DisplayTitle": "Thai - External", "IsExternal": true, "DeliveryUrl": "/jellyfin/subs/0.ass" },
+                { "Type": "Video", "Index": 1 },
+                { "Type": "Audio", "Index": 2, "Language": "jpn", "IsDefault": true },
+                { "Type": "Audio", "Index": 3, "Language": "eng" },
+                { "Type": "Subtitle", "Index": 4, "Language": "eng", "Title": "Signs" },
+                { "Type": "Subtitle", "Index": 5, "Language": "eng", "Title": "Dialogue" },
+            ]);
+        }
+        FakeNetwork::json(value)
+    });
+    let track = |kind: &str, stream: i64, id: i64| MpvTrack {
+        kind: kind.into(),
+        id: Some(id),
+        stream_index: Some(stream),
+        ..MpvTrack::default()
+    };
+    let mut chosen = |options: PlayOptions| {
+        stage.shell.app.play(&stub("movie1", "Movie"), false, options);
+        stage.run(0.1);
+        stage.loaded();
+        let before = stage.mpv.commands().len();
+        let tracks = vec![track("audio", 1, 1), track("audio", 2, 2), track("sub", 3, 1), track("sub", 4, 2)];
+        stage.mpv.push(Event::Tracks { generation: None, tracks });
+        stage.run(0.1);
+        let commands = stage.mpv.commands();
+        let added = commands
+            .iter()
+            .any(|command| command.contains("subs/0.ass") && command.ends_with("select Thai - External tha"));
+        (commands[before..].to_vec(), added)
+    };
+    // Japanese audio and the dialogue, as the server chose.
+    assert_eq!(chosen(PlayOptions::default()), (vec!["set aid 1".to_string(), "set sid 2".to_string()], false));
+    // English audio, and the external subtitle, which mpv is given separately.
+    let options = PlayOptions { audio: 3, subtitle: 0, ..PlayOptions::default() };
+    assert_eq!(chosen(options), (vec!["set aid 2".to_string()], true));
+}
+
+#[test]
 fn external_subtitles_are_added_only_from_this_server() {
     let added = Rc::new(RefCell::new(Vec::new()));
     let mut stage = Stage::home_with(|request| {
@@ -782,7 +829,7 @@ fn external_subtitles_are_added_only_from_this_server() {
     added.borrow_mut().extend(stage.mpv.commands().into_iter().filter(|command| command.starts_with("sub-add")));
     let added = added.borrow();
     assert_eq!(added.len(), 1);
-    assert!(added[0].contains("subs/4.srt") && added[0].contains("api_key=token") && added[0].ends_with("select"));
+    assert!(added[0].contains("subs/4.srt") && added[0].contains("api_key=token") && added[0].contains(" select "));
 }
 
 #[test]

@@ -1083,8 +1083,8 @@ impl Controller {
         let audio = choice(self.options.audio, "DefaultAudioStreamIndex");
         let subtitle = choice(self.options.subtitle, "DefaultSubtitleStreamIndex");
         if direct {
-            self.player.select_audio(audio);
-            self.player.select_subtitle(subtitle);
+            self.player.select_audio(playback::file_stream(&self.plan.source, audio));
+            self.player.select_subtitle(playback::file_stream(&self.plan.source, subtitle));
         } else if subtitle == OFF {
             self.player.select_subtitle(OFF);
         }
@@ -1095,6 +1095,7 @@ impl Controller {
         self.progress_due = Some(self.now + PROGRESS_INTERVAL);
 
         let Some(server) = self.api.server() else { return };
+        let subtitles = playback::tracks(&self.plan.source, "Subtitle");
         for stream in list(&self.plan.source, "MediaStreams") {
             let delivery = text(stream, "DeliveryUrl");
             if text(stream, "Type") != "Subtitle" || delivery.is_empty() || (direct && !flag(stream, "IsExternal")) {
@@ -1108,7 +1109,9 @@ impl Controller {
             let selected = integer(stream, "Index") == Some(subtitle);
             if direct || (selected && text(stream, "DeliveryMethod") != "Encode") {
                 playback::authorize(&mut url, self.api.token());
-                self.player.add_subtitle(&url, selected);
+                let track = subtitles.iter().find(|track| Some(track.index) == integer(stream, "Index"));
+                let (title, language) = track.map_or(("", ""), |track| (track.label.as_str(), track.language.as_str()));
+                self.player.add_subtitle(&url, selected, title, language);
             }
         }
     }

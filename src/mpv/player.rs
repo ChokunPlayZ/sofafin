@@ -441,8 +441,9 @@ impl Player {
     pub fn cycle_subtitle(&mut self) {
         self.command(&["cycle", "sid"]);
     }
-    pub fn add_subtitle(&mut self, url: &Url, select: bool) {
-        self.command(&["sub-add", url.as_str(), if select { "select" } else { "auto" }]);
+    /// Adds a subtitle file. Without a title, mpv would name it after its URL.
+    pub fn add_subtitle(&mut self, url: &Url, select: bool, title: &str, language: &str) {
+        self.command(&["sub-add", url.as_str(), if select { "select" } else { "auto" }, title, language]);
     }
 
     /// Selects a stream by its Jellyfin index, [`AUTOMATIC`], or [`OFF`].

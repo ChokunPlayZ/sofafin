@@ -4,7 +4,7 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
-## 0.2.2 - 2026-12-30
+## 0.2.2 - 2026-12-31
 
 ### Added
 
@@ -18,6 +18,9 @@ Notable user-visible changes are recorded here.
   again. Opening search with a controller connected now also shows the keyboard right away.
 - Series and seasons without any episodes no longer show a watched check mark, and marking a
   title as a favorite no longer adds one.
+- Fixed the wrong audio or subtitle track playing when a title also has external subtitle
+  files, such as English audio when Japanese was selected.
+- External subtitles are listed by their own name during playback instead of a file name.
 
 ### Known limits
 
