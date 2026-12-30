@@ -23,13 +23,14 @@ pub fn movie(n: usize) -> Value {
         "The Cartographer's Daughter and the Sea",
         "Embers",
     ];
+    let images = if n % 8 == 1 { json!({ "Primary": "p" }) } else { json!({ "Primary": "p", "Logo": "l" }) };
     json!({
         "Id": format!("movie{n}"), "Name": TITLES[n % 8], "Type": "Movie", "ProductionYear": 2010 + n,
         "RunTimeTicks": 100 * MINUTE, "OfficialRating": "PG-13", "CommunityRating": 7.4,
         "Genres": ["Drama", "Mystery"], "PrimaryImageAspectRatio": 0.667,
         "Overview": "After a storm closes the only road north, a retired ferry captain agrees to guide a stranger across \
                      the frozen sound, and finds that both of them have reasons not to arrive.",
-        "ImageTags": { "Primary": "p" }, "BackdropImageTags": ["b"],
+        "ImageTags": images, "BackdropImageTags": ["b"],
         "ImageBlurHashes": { "Primary": { "p": "LEHV6nWB2yk8pyo0adR*.7kCMdnj" }, "Backdrop": { "b": "LEHV6nWB2yk8pyo0adR*.7kCMdnj" } },
         "UserData": { "Played": n % 5 == 4, "IsFavorite": n % 3 == 0 },
     })
@@ -41,7 +42,7 @@ pub fn episode(season: usize, n: usize) -> Value {
         "Id": format!("s{season}e{n}"), "Name": TITLES[(n - 1) % 6], "Type": "Episode", "SeriesName": "Salt Meridian",
         "SeriesId": "series1", "SeasonId": format!("season{season}"), "ParentIndexNumber": season, "IndexNumber": n,
         "RunTimeTicks": 40 * MINUTE, "ImageTags": { "Primary": "p" }, "PrimaryImageAspectRatio": 1.78,
-        "ParentBackdropItemId": "series1", "ParentBackdropImageTags": ["b"],
+        "ParentLogoItemId": "series1", "ParentLogoImageTag": "l", "ParentBackdropItemId": "series1", "ParentBackdropImageTags": ["b"],
         "Overview": "The crew find the harbour empty and the tide going the wrong way.",
         "UserData": {
             "Played": season == 1 && n < 3,
@@ -56,7 +57,7 @@ pub fn series() -> Value {
         "Id": "series1", "Name": "Salt Meridian", "Type": "Series", "ProductionYear": 2023, "OfficialRating": "TV-14",
         "CommunityRating": 8.6, "Genres": ["Drama", "Adventure"], "IsFolder": true,
         "Overview": "Three generations of harbour pilots keep the same secret about the water beyond the breakwater.",
-        "ImageTags": { "Primary": "p" }, "BackdropImageTags": ["b"], "UserData": { "IsFavorite": true },
+        "ImageTags": { "Primary": "p", "Logo": "l" }, "BackdropImageTags": ["b"], "UserData": { "IsFavorite": true },
         "People": [person("Ines Okafor", "Marit"), person("Theo Lindqvist", "Harbourmaster"), person("Ravi Anand", "Director")],
     })
 }

@@ -23,6 +23,16 @@ fn paint(url: &str) -> Option<Vec<u8>> {
     let seed = url.bytes().fold(7u32, |hash, byte| hash.wrapping_mul(31).wrapping_add(byte.into()));
     let wide = url.contains("Backdrop") || url.contains("/Items/s");
     let (width, height) = if wide { (640, 360) } else { (320, 480) };
+    if url.contains("/Images/Logo") {
+        // Letters on a clear background, with empty edges.
+        let logo = image::RgbaImage::from_fn(640, 240, |x, y| {
+            let inside = (40..600).contains(&x) && (60..180).contains(&y) && x % 80 < 56;
+            image::Rgba([240, 220, 160, if inside { 255 } else { 0 }])
+        });
+        let mut bytes = Cursor::new(Vec::new());
+        logo.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        return Some(bytes.into_inner());
+    }
     let base = [seed % 160 + 60, seed / 160 % 160 + 60, seed / 25_600 % 160 + 60];
     let picture = image::RgbImage::from_fn(width, height, |x, y| {
         let light = 1.0 - 0.6 * f64::from(y) / f64::from(height) + if (x / 40 + y / 40) % 2 == 0 { 0.08 } else { 0.0 };
@@ -219,6 +229,25 @@ fn home_and_title_pages() {
         ui.press(Key::Down);
         ui.press(Key::Down);
         ui.shoot("series-episodes");
+    });
+}
+
+#[test]
+fn logos_replace_names_when_there_are_any() {
+    isolated(|| {
+        let mut ui = Ui::new(1280, 800, Stage::home());
+        ui.shoot("logo-episode");
+        let lead = ui.state().get_lead();
+        assert!(lead.logo != 0 && lead.logo_width <= 420.0 && lead.logo_height <= 104.0, "{lead:?}");
+        ui.press(Key::Extra);
+        ui.shoot("logo-episode-page");
+        let lead = ui.state().get_lead();
+        assert!(lead.logo != 0 && lead.facts.starts_with("Neap Tide"), "{lead:?}");
+        ui.press(Key::Back);
+        ui.press(Key::Right);
+        ui.shoot("logo-none");
+        let lead = ui.state().get_lead();
+        assert_eq!((lead.logo, lead.title.as_str()), (0, "Marrow"));
     });
 }
 

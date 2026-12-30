@@ -22,6 +22,9 @@ const GAP: f32 = 20.0;
 const HINTS: f32 = 46.0;
 const GRID_ROW: f32 = 292.0;
 const SETTING_ROW: f32 = 60.0;
+/// The largest logo in place of a title.
+const LOGO_WIDTH: f32 = 420.0;
+const LOGO_HEIGHT: f32 = 104.0;
 /// Backdrops are soft enough that extra resolution is not worth the memory.
 const BACKDROP_SCALE: f32 = 1.5;
 /// Seconds between changes of the backdrop, so that each can fade in completely.
@@ -233,7 +236,7 @@ impl View {
 
     fn pixels(&self, width: f32, height: f32, radius: f32) -> Size {
         let pixels = |value: f32| (value * self.scale).round() as u32;
-        Size { width: pixels(width), height: pixels(height), radius: pixels(radius) }
+        Size { width: pixels(width), height: pixels(height), radius: pixels(radius), contain: false }
     }
 
     fn picture(&self, art: &Artwork, size: Size) -> i32 {
@@ -479,14 +482,28 @@ impl View {
         let mut lead = Lead::default();
         if let Some(item) = shell.featured() {
             let (title, detail) = format::playing(&item);
-            lead = self.lead(&item, &title, (lead_height + 210.0).min(self.size.1));
+            let logo_height = (lead_height - 230.0).clamp(52.0, LOGO_HEIGHT);
+            // Titles beside this one are likely next. Asked for first, so that this one loads first.
+            if let Some((_, shelf)) = shelves.get(current) {
+                let position = shell.home_position(&shelf.title);
+                for near in [position + 2, position.wrapping_sub(1), position + 1] {
+                    if let Some(item) = shelf.items.get(near) {
+                        self.logo(item, logo_height);
+                    }
+                }
+            }
+            lead = self.lead(&item, &title, (lead_height + 210.0).min(self.size.1), logo_height);
             lead.facts = if item.is_episode() {
                 format::join([detail, format::duration(item.runtime)]).into()
             } else {
                 format::facts(&item).into()
             };
             let actions = if shell.featured_actions().is_empty() { 0.0 } else { 76.0 };
-            let heading = if lead.small_title { 104.0 } else { 60.0 };
+            let heading = match lead.small_title {
+                _ if lead.logo != 0 => lead.logo_height + 6.0,
+                true => 104.0,
+                false => 60.0,
+            };
             let room = lead_height - 72.0 - heading - actions;
             if room < 36.0 {
                 lead.facts = SharedString::new();
@@ -519,14 +536,29 @@ impl View {
     /// A picture as wide as the window.
     fn backdrop_size(&self, height: f32) -> Size {
         let scale = self.scale.min(BACKDROP_SCALE);
-        Size { width: (self.size.0 * scale).round() as u32, height: (height * scale).round() as u32, radius: 0 }
+        Size {
+            width: (self.size.0 * scale).round() as u32,
+            height: (height * scale).round() as u32,
+            radius: 0,
+            contain: false,
+        }
+    }
+
+    /// The title as a graphic, or 0 while there is none.
+    fn logo(&self, item: &Item, height: f32) -> i32 {
+        self.picture(&item.logo, Size { contain: true, ..self.pixels(LOGO_WIDTH, height, 0.0) })
     }
 
     /// The heading of a page. Also asks for the title's backdrop.
-    fn lead(&mut self, item: &Item, title: &str, backdrop_height: f32) -> Lead {
+    fn lead(&mut self, item: &Item, title: &str, backdrop_height: f32, logo_height: f32) -> Lead {
+        let logo = self.logo(item, logo_height);
+        let shown = self.images.borrow().picture(logo).size();
         let size = self.backdrop_size(backdrop_height);
         self.backdrop.wanted = Layer { art: self.picture(&item.backdrop, size), height: backdrop_height };
         Lead {
+            logo,
+            logo_width: shown.width as f32 / self.scale,
+            logo_height: shown.height as f32 / self.scale,
             title: title.into(),
             overview: item.overview.as_str().into(),
             overview_lines: 3,
@@ -543,9 +575,14 @@ impl View {
         let item = &detail.item;
         let series = item.is_series();
         let lead_height = (if series { 434.0f32 } else { 470.0 }).min(self.size.1 - 90.0).max(0.0);
-        let mut lead = self.lead(item, &item.title, (lead_height + 150.0).min(self.size.1));
-        let series_name = if item.is_episode() { item.series_name.clone() } else { String::new() };
-        lead.facts = format::join([series_name, format::facts(item)]).into();
+        let mut lead = self.lead(item, &item.title, (lead_height + 150.0).min(self.size.1), LOGO_HEIGHT);
+        // The logo names the series, and the heading it replaces names the episode.
+        let other_name = match item.is_episode() {
+            true if lead.logo != 0 => item.title.clone(),
+            true => item.series_name.clone(),
+            false => String::new(),
+        };
+        lead.facts = format::join([other_name, format::facts(item)]).into();
         let target = shell.play_target();
         if let Some(target) = target.as_ref().filter(|target| target.progress > 0.0) {
             lead.progress = target.progress as f32;

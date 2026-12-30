@@ -22,6 +22,8 @@ const WORKERS: usize = 4;
 const QUEUE: usize = 64;
 const CACHE_BYTES: usize = 96 * 1024 * 1024;
 const RETRY_AFTER: f64 = 30.0;
+/// Average lightness, up to 255, below which a logo disappears into the page.
+const DARKEST_LOGO: f64 = 40.0;
 const PREVIEW_RETRY_AFTER: f64 = 1.5;
 
 /// The size of a picture in physical pixels.
@@ -30,11 +32,13 @@ pub struct Size {
     pub width: u32,
     pub height: u32,
     pub radius: u32,
+    /// Fits the whole picture inside, without its empty edges, instead of filling the shape.
+    pub contain: bool,
 }
 
 impl Size {
     /// Keeps the picture as it is.
-    pub const ORIGINAL: Size = Size { width: 0, height: 0, radius: 0 };
+    pub const ORIGINAL: Size = Size { width: 0, height: 0, radius: 0, contain: false };
 }
 
 type Key = (String, Size);
@@ -405,6 +409,9 @@ fn render(bytes: &[u8], size: Size) -> Option<RgbaImage> {
     if width == 0 || height == 0 || size.width == 0 || size.height == 0 {
         return None;
     }
+    if size.contain {
+        return contain(source, size);
+    }
     let scale = (f64::from(width) / f64::from(size.width)).min(f64::from(height) / f64::from(size.height));
     let crop = |wanted: u32, available: u32| ((f64::from(wanted) * scale).round() as u32).clamp(1, available);
     let (crop_width, crop_height) = (crop(size.width, width), crop(size.height, height));
@@ -412,6 +419,41 @@ fn render(bytes: &[u8], size: Size) -> Option<RgbaImage> {
         imageops::crop_imm(&source, (width - crop_width) / 2, (height - crop_height) / 2, crop_width, crop_height);
     let mut picture = imageops::resize(&*view, size.width, size.height, FilterType::Triangle);
     round_corners(&mut picture, size.radius);
+    Some(picture)
+}
+
+/// Fits a logo inside the size. Gives nothing for one that cannot be read on a dark page.
+fn contain(mut logo: RgbaImage, size: Size) -> Option<RgbaImage> {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    let (mut light, mut coverage) = (0.0, 0.0);
+    for (x, y, pixel) in logo.enumerate_pixels_mut() {
+        let [r, g, b, alpha] = pixel.0;
+        if alpha > 8 {
+            (left, top) = (left.min(x), top.min(y));
+            (right, bottom) = (right.max(x), bottom.max(y));
+        }
+        let opacity = f64::from(alpha) / 255.0;
+        light += opacity * (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b));
+        coverage += opacity;
+        // Otherwise the colour of clear pixels would darken the edges when scaling.
+        let [r, g, b] = [r, g, b].map(|channel| (f64::from(channel) * opacity).round() as u8);
+        pixel.0 = [r, g, b, alpha];
+    }
+    if left > right || light / coverage < DARKEST_LOGO {
+        return None;
+    }
+    let (width, height) = (right - left + 1, bottom - top + 1);
+    let scale = (f64::from(size.width) / f64::from(width)).min(f64::from(size.height) / f64::from(height));
+    let scaled = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
+    let view = imageops::crop_imm(&logo, left, top, width, height);
+    let mut picture = imageops::resize(&*view, scaled(width), scaled(height), FilterType::Triangle);
+    for Rgba([r, g, b, alpha]) in picture.pixels_mut() {
+        if *alpha > 0 {
+            for channel in [r, g, b] {
+                *channel = (f64::from(*channel) * 255.0 / f64::from(*alpha)).round().min(255.0) as u8;
+            }
+        }
+    }
     Some(picture)
 }
 
@@ -463,7 +505,7 @@ mod tests {
     fn pictures_cover_their_shape_and_have_round_corners() {
         // Red edges fall outside the square cut from the middle.
         let wide = png(60, 20, |x, _| if (20..40).contains(&x) { [0, 255, 0, 255] } else { [255, 0, 0, 255] });
-        let picture = render(&wide, Size { width: 40, height: 40, radius: 10 }).unwrap();
+        let picture = render(&wide, Size { width: 40, height: 40, radius: 10, contain: false }).unwrap();
         assert_eq!(picture.dimensions(), (40, 40));
         assert_eq!(picture.get_pixel(20, 20).0, [0, 255, 0, 255]);
         assert_eq!(picture.get_pixel(20, 0).0[3], 255);
@@ -475,6 +517,22 @@ mod tests {
     }
 
     #[test]
+    fn logos_keep_their_shape_and_lose_empty_edges() {
+        let logo = |color: [u8; 3]| {
+            png(100, 60, move |x, y| {
+                let inside = (20..80).contains(&x) && (20..40).contains(&y);
+                if inside { [color[0], color[1], color[2], 255] } else { [0, 0, 0, 0] }
+            })
+        };
+        let size = Size { width: 120, height: 100, radius: 0, contain: true };
+        let picture = render(&logo([250, 250, 250]), size).unwrap();
+        assert_eq!(picture.dimensions(), (120, 40));
+        assert_eq!(picture.get_pixel(0, 0).0, [250, 250, 250, 255]);
+        assert!(render(&logo([10, 10, 10]), size).is_none(), "black on a dark page");
+        assert!(render(&png(8, 8, |_, _| [255, 255, 255, 0]), size).is_none(), "nothing to see");
+    }
+
+    #[test]
     fn placeholder_is_replaced_and_failures_wait_before_retrying() {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let log = requests.clone();
@@ -482,7 +540,7 @@ mod tests {
             log.lock().unwrap().push(url.to_string());
             (url == "good").then(|| png(8, 8, |_, _| [9, 9, 9, 255]))
         }));
-        let size = Size { width: 16, height: 16, radius: 4 };
+        let size = Size { width: 16, height: 16, radius: 4, contain: false };
         images.begin();
         let good = art("good", "LEHV6nWB2yk8pyo0adR*.7kCMdnj");
         let placeholder = images.get(&good, size);

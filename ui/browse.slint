@@ -1,6 +1,6 @@
 import { Glyph, Layer, Page, Shape, State, Zone } from "types.slint";
 import { Theme } from "theme.slint";
-import { Button, CardView, Highlight, Icon, KeyCap, Label, MenuRow, ProgressBar, RowView, Segment, TextField } from "widgets.slint";
+import { Appear, Button, CardView, Highlight, Icon, KeyCap, Label, MenuRow, ProgressBar, RowView, Segment, TextField } from "widgets.slint";
 
 component BarButton inherits Rectangle {
     in property <Glyph> glyph;
@@ -208,7 +208,23 @@ component LeadView inherits Rectangle {
         width: min(620px, root.width - 2 * Theme.margin);
         height: root.height;
         alignment: end;
-        Text {
+        if State.lead.logo != 0: HorizontalLayout {
+            alignment: start;
+            padding-bottom: 6px;
+            Appear {
+                width: State.lead.logo-width;
+                height: State.lead.logo-height;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: State.picture(State.lead.logo);
+                    image-fit: fill;
+                    accessible-role: image;
+                    accessible-label: State.lead.title;
+                }
+            }
+        }
+        if State.lead.logo == 0: Text {
             text: State.lead.title;
             color: Theme.text;
             font-size: State.lead.small-title ? 40px : 54px;

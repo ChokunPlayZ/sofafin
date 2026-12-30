@@ -70,6 +70,10 @@ export struct Row {
 export struct Layer { art: int, height: length }
 
 export struct Lead {
+    // Shown instead of the title, unless 0.
+    logo: int,
+    logo-width: length,
+    logo-height: length,
     title: string,
     facts: string,
     overview: string,

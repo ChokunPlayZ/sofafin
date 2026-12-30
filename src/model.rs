@@ -83,6 +83,8 @@ pub struct Item {
     pub poster: Artwork,
     pub image_aspect: f64,
     pub backdrop: Artwork,
+    /// The title drawn as a graphic. An episode has that of its series.
+    pub logo: Artwork,
     pub series_id: String,
     pub series_name: String,
     pub season_id: String,
@@ -173,6 +175,10 @@ impl Item {
         if backdrop.2.is_empty() {
             backdrop = (text(o, "ParentThumbItemId"), "Thumb", text(o, "ParentThumbImageTag"));
         }
+        let mut logo = (id.as_str(), tag("Logo"));
+        if logo.1.is_empty() && kind == "Episode" {
+            logo = (text(o, "ParentLogoItemId"), text(o, "ParentLogoImageTag"));
+        }
         let artwork = |(id, kind, tag): (&str, &str, &str), width: u32| Artwork {
             url: images.item(id, if kind == "Backdrop" { "Backdrop/0" } else { kind }, tag, width),
             blur_hash: hash(kind, tag),
@@ -203,6 +209,8 @@ impl Item {
             poster: artwork(poster, if aspect > 1.0 { 1280 } else { 640 }),
             image_aspect: aspect,
             backdrop: artwork(backdrop, 1920),
+            // Without a placeholder: the name is shown until the logo has loaded.
+            logo: Artwork { url: images.item(logo.0, "Logo", logo.1, 640), blur_hash: String::new() },
             series_id: text(o, "SeriesId").to_string(),
             series_name,
             season_id: text(o, "SeasonId").to_string(),

@@ -793,6 +793,11 @@ fn artwork_falls_back_to_the_series() {
     let item = Item::from_json(&value, &images);
     assert!(item.poster.url.contains("/Items/s1e1/Images/Primary?") && item.image_aspect > 1.7);
     assert!(item.backdrop.url.contains("/Items/series1/Images/Backdrop/0?"));
+    assert!(item.logo.url.contains("/Items/series1/Images/Logo?"));
+    // A season's name is not that of its series.
+    let mut season = value.clone();
+    season["Type"] = json!("Season");
+    assert!(Item::from_json(&season, &images).logo.url.is_empty());
     value["ImageTags"] = json!({});
     let item = Item::from_json(&value, &images);
     assert!(item.poster.url.contains("/Items/series1/Images/Primary?") && item.image_aspect < 1.0);

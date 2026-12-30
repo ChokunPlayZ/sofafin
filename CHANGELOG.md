@@ -4,6 +4,10 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+### Added
+
+- Home and title pages show a title's logo instead of its name when Jellyfin has one.
+
 ### Fixed
 
 - Fixed the search field ignoring the controller: B goes back and A opens Steam's keyboard

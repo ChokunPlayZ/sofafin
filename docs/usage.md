@@ -21,7 +21,7 @@ to clear the token and request logout on the server. See [privacy](privacy.md).
 ## Browse your libraries
 
 Home shows continue watching, next episodes, and recent titles, with the focused title
-described above them. The tabs at the top follow the server's video libraries and their
+described above them. Its logo stands in for the name when the server has one. The tabs at the top follow the server's video libraries and their
 order; LB/RB or Page Up/Page Down changes tabs.
 
 A library is a grid of posters that loads further titles as you scroll. Above it are
