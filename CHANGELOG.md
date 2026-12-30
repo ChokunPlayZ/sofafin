@@ -4,6 +4,8 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-30
+
 ### Added
 
 - Home and title pages show a title's logo instead of its name when Jellyfin has one.
@@ -16,6 +18,11 @@ Notable user-visible changes are recorded here.
   again. Opening search with a controller connected now also shows the keyboard right away.
 - Series and seasons without any episodes no longer show a watched check mark, and marking a
   title as a favorite no longer adds one.
+
+### Known limits
+
+- The controller changes pass automated tests but have not been tried with a physical
+  controller or Steam's keyboard yet.
 
 ## 0.2.1 - 2026-12-30
 
