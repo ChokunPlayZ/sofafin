@@ -4,6 +4,8 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-31
+
 ### Fixed
 
 - Fixed Steam's keyboard opening late or not at all in search and on the sign-in page. Steam's

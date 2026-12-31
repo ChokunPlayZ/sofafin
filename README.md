@@ -6,7 +6,7 @@ A native, controller-first Jellyfin client for Linux, designed for Steam Deck an
 gamescope. Browse movies and shows, resume watching, and play video through
 embedded libmpv. Written in Rust with a Slint interface; it runs without a browser.
 
-**Status: early preview (0.2.2).** Version 0.2.1 was validated on CachyOS Linux in gamescope
+**Status: early preview (0.2.3).** Version 0.2.1 was validated on CachyOS Linux in gamescope
 with all features working; physical Steam Deck (SteamOS) validation is still pending.
 No Flatpak, AppImage, or bundled binary is provided.
 See [known limitations](docs/README.md#support-and-limitations) before installing.
