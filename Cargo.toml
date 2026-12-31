@@ -28,6 +28,7 @@ sha2 = "0.11"
 slint = { version = "1.19", default-features = false, features = [
     "std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software",
     "software-renderer-systemfonts", "accessibility", "raw-window-handle-06",
+    "unstable-winit-030",
 ] }
 tar = "0.4"
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }

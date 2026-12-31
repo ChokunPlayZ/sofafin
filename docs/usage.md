@@ -65,7 +65,8 @@ missing themes are ignored.
 SDL selects the first recognized available controller and supports disconnecting
 and reconnecting it. Button labels follow Xbox/Steam conventions. Use a **Gamepad**
 Steam Input template so Steam delivers controller events consistently. Mouse/touch
-selection and scrolling are also supported.
+selection and scrolling are also supported. The pointer hides after 3 seconds without
+movement while Sofafin is fullscreen or playing, and when another device is used.
 
 ## Seek and player focus
 

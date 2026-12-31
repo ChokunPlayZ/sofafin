@@ -10,6 +10,7 @@ use crate::mpv::player::Decoders;
 use crate::mpv::render::{Display, Renderer};
 use crate::mpv::{Player, api::Core};
 use crate::osk::Keyboard;
+use crate::pointer::PointerHider;
 use crate::sdl::Gamepad;
 use crate::settings::Settings;
 use crate::shell::{Effect, Key, Screen, Shell, UpdateOffer};
@@ -58,6 +59,7 @@ pub struct App {
     video: Rc<Cell<Video>>,
     wheel: f32,
     pub osk: Keyboard,
+    pointer: PointerHider,
     now: f64,
     /// State changed since the window was last updated.
     dirty: bool,
@@ -81,6 +83,7 @@ impl App {
             video: Rc::default(),
             wheel: 0.0,
             osk: Keyboard::new(),
+            pointer: PointerHider::new(&window),
             now: 0.0,
             dirty: true,
             updated: 0.0,
@@ -283,6 +286,10 @@ impl App {
             self.dirty = true;
         }
         self.view.make_room(self.osk.asked());
+        let window = self.view.window();
+        // On a desktop, the pointer is also there for other windows.
+        let may_hide = window.window().is_fullscreen() || self.shell.screen() == Screen::Player;
+        self.pointer.tick(window, now, may_hide);
         self.dirty |= self.view.fit(&mut self.shell);
         self.dirty |= self.view.poll_images(now);
         self.shell.text_overflow = self.view.text_overflow();
@@ -301,7 +308,10 @@ impl App {
         let Some(gamepad) = &mut self.gamepad else { return };
         let active = self.view.window().get_active();
         while let Some(event) = gamepad.poll() {
-            self.dirty |= pad(&mut self.mapper, &mut self.shell, event, self.now, active);
+            if pad(&mut self.mapper, &mut self.shell, event, self.now, active) {
+                self.pointer.dismiss();
+                self.dirty = true;
+            }
         }
         let mut output = Vec::new();
         self.mapper.set_timeline(self.shell.scrubbing());

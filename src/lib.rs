@@ -17,6 +17,7 @@ pub mod mpv;
 pub mod osk;
 pub mod playback;
 pub mod player_ui;
+pub mod pointer;
 pub mod sdl;
 pub mod settings;
 pub mod shell;

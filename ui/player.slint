@@ -286,7 +286,6 @@ export component PlayerPage inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.move) { State.pointer-moved(); }
         }
-        mouse-cursor: State.playback.controls || State.playback.credits ? MouseCursor.default : MouseCursor.none;
     }
 
     if root.aside: CreditsView {

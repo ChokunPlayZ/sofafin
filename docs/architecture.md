@@ -14,7 +14,7 @@ without a window.
 | Layer | Files | Responsibility |
 | --- | --- | --- |
 | Policy | `src/playback.rs`, `src/model.rs`, `src/format.rs`, `src/blurhash.rs` | Pure functions: device profile, source selection, URL checks, tracks, segments, JSON to `Item`, display text |
-| Services | `src/settings.rs`, `src/http.rs`, `src/jellyfin.rs`, `src/images.rs`, `src/inhibit.rs`, `src/sdl.rs`, `src/osk.rs`, `src/mpv/`, `src/update.rs`, `src/steam.rs` | INI file, HTTP workers, authorization, artwork cache, screen saver, gamepad, Steam keyboard, libmpv, GitHub auto-updater, Steam shortcut & grid artwork |
+| Services | `src/settings.rs`, `src/http.rs`, `src/jellyfin.rs`, `src/images.rs`, `src/inhibit.rs`, `src/sdl.rs`, `src/osk.rs`, `src/pointer.rs`, `src/mpv/`, `src/update.rs`, `src/steam.rs` | INI file, HTTP workers, authorization, artwork cache, screen saver, gamepad, Steam keyboard, pointer hiding, libmpv, GitHub auto-updater, Steam shortcut & grid artwork |
 | Controller | `src/controller.rs` | Session, libraries, history, details, stream negotiation and reporting, themes, next episodes |
 | Shell | `src/shell.rs`, `src/player_ui.rs` | Which screen is open, what is focused, and what every key does |
 | View | `src/view.rs`, `ui/*.slint` | Copies the shell's state into the window; layout, drawing, animation |

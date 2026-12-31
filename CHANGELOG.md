@@ -4,6 +4,12 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+### Fixed
+
+- The mouse pointer now hides after 3 seconds without movement when Sofafin is fullscreen or
+  playing, and at once when you use a gamepad or keyboard. Before, it stayed on screen until
+  the mouse moved again.
+
 ## 0.2.3 - 2026-12-31
 
 ### Fixed
