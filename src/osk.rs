@@ -3,6 +3,7 @@
 //! Steam does not say whether its keyboard is showing. Requests run one at a time, so that a
 //! late "close" cannot hide a keyboard that was asked for after it.
 
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -12,6 +13,9 @@ use std::time::{Duration, Instant};
 /// presses. Without a position, Steam uses the bottom of the screen.
 const OPEN: &str = "steam://open/keyboard?XPosition=0&YPosition=0&Width=0&Height=0&Mode=0";
 const CLOSE: &str = "steam://close/keyboard";
+/// Hands a link to a running Steam, and fails when Steam is not running. Steam's own launch
+/// script uses it. It is many times faster than the desktop's link openers.
+const REMOTE: &str = ".steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote";
 /// Seconds in which asking again changes nothing, as Steam can still be opening the keyboard.
 const OPENING: f64 = 1.5;
 /// A link opener that takes longer than this no longer holds up the next request.
@@ -42,7 +46,9 @@ impl Keyboard {
         let (requests, queue) = mpsc::channel();
         let (failed, failures) = mpsc::channel();
         thread::spawn(move || {
-            for request in queue {
+            while let Ok(first) = queue.recv() {
+                // Only the newest of the requests that came in meanwhile still matters.
+                let request = queue.try_iter().fold(first, newest);
                 if request != Request::Open {
                     launch(CLOSE);
                 }
@@ -94,15 +100,30 @@ impl Default for Keyboard {
     }
 }
 
-/// Tries each of the system's link openers until one works.
+/// What is left to do for two requests in a row.
+fn newest(_: Request, next: Request) -> Request {
+    match next {
+        Request::Close => Request::Close,
+        Request::Open | Request::Reopen => Request::Reopen,
+    }
+}
+
+/// Asks Steam directly, else tries the system's link openers until one works.
 fn launch(url: &str) -> bool {
-    open::commands(url).into_iter().any(|command| run(command, PATIENCE))
+    let remote = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(REMOTE)).map(|path| {
+        let mut command = Command::new(path);
+        command.arg(url);
+        command
+    });
+    let openers = open::commands(url);
+    remote.into_iter().filter(|_| cfg!(target_os = "linux")).chain(openers).any(|command| run(command, PATIENCE))
 }
 
 /// Runs a link opener. One that is still busy after `patience` counts as working.
 fn run(mut command: Command, patience: Duration) -> bool {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    // Steam loads its overlay into everything a game starts, which can break the opener.
+    // Steam loads its overlay into everything a game starts. Link openers are scripts that
+    // start dozens of programs, which it slows down from a moment to seconds or minutes.
     command.env_remove("LD_PRELOAD");
     let Ok(mut child) = command.spawn() else { return false };
     let deadline = Instant::now() + patience;
@@ -147,13 +168,24 @@ mod tests {
             opened.send(url.to_owned()).unwrap();
             false
         });
+        let next = || links.recv_timeout(Duration::from_secs(10)).unwrap();
         keyboard.show(0.0);
+        assert_eq!(next(), OPEN);
         keyboard.show(5.0);
+        assert_eq!([next(), next()], [CLOSE, OPEN]);
         keyboard.hide();
-        let links: Vec<String> = (0..4).map(|_| links.recv_timeout(Duration::from_secs(10)).unwrap()).collect();
-        assert_eq!(links, [OPEN, CLOSE, OPEN, CLOSE]);
+        assert_eq!(next(), CLOSE);
         assert!(keyboard.failed());
         assert!(!keyboard.failed());
+    }
+
+    #[test]
+    fn requests_that_wait_are_merged() {
+        let merged = |requests: &[Request]| requests.iter().copied().reduce(newest).unwrap();
+        assert_eq!(merged(&[Request::Open]), Request::Open);
+        assert_eq!(merged(&[Request::Open, Request::Reopen, Request::Reopen]), Request::Reopen);
+        assert_eq!(merged(&[Request::Close, Request::Open]), Request::Reopen);
+        assert_eq!(merged(&[Request::Open, Request::Close]), Request::Close);
     }
 
     #[cfg(unix)]

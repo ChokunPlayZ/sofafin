@@ -6,7 +6,8 @@ Notable user-visible changes are recorded here.
 
 ### Fixed
 
-- Steam's keyboard is asked for more reliably in search and on the sign-in page. Requests no
+- Fixed Steam's keyboard opening late or not at all in search and on the sign-in page. Steam's
+  overlay no longer slows the request down, and it goes straight to Steam. Requests no
   longer overlap, leaving a field closes the keyboard, and pressing A again closes and
   reopens it. A message now appears when the request could not be handed to Steam.
 - The sign-in form moves up while Steam's keyboard is in use, so the field you are typing in
