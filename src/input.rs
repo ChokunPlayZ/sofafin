@@ -159,13 +159,6 @@ impl Mapper {
     }
 }
 
-/// Opens Steam's on-screen keyboard beside a field, given in window pixels.
-pub fn steam_keyboard(x: f32, y: f32, width: f32, height: f32) -> String {
-    let [x, y, width, height] = [x, y, width, height].map(|value| value.round().max(0.0) as i64);
-    // Mode 0 is a single line. Steam sends ordinary key presses.
-    format!("steam://open/keyboard?XPosition={x}&YPosition={y}&Width={width}&Height={height}&Mode=0")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,13 +242,5 @@ mod tests {
         assert_eq!(keyboard(&text(Code::Escape), true), Some(Key::Back));
         assert_eq!(keyboard(&text(Code::Return), false), Some(Key::Accept));
         assert_eq!(keyboard("", false), None);
-    }
-
-    #[test]
-    fn keyboard_link_describes_the_field() {
-        assert_eq!(
-            steam_keyboard(40.4, -3.0, 520.0, 52.0),
-            "steam://open/keyboard?XPosition=40&YPosition=0&Width=520&Height=52&Mode=0"
-        );
     }
 }

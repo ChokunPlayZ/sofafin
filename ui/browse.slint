@@ -609,7 +609,15 @@ export component SignInPage inherits Rectangle {
         width: min(440px, root.width - 2 * Theme.margin);
         height: self.preferred-height;
         x: (root.width - self.width) / 2;
-        y: max(24px, (root.height - self.height) / 2 - 10px);
+        property <length> centred: max(24px, (root.height - self.height) / 2 - 10px);
+        // The bottom of the selected field, within the form.
+        property <length> field-end: State.index == 0 ? server.y + server.height
+            : State.index == 1 ? username.y + username.height : password.y + password.height;
+        // An on-screen keyboard can cover the lower two thirds.
+        property <length> lift: State.make-room && State.zone == Zone.form && State.index < 3
+            ? max(0px, self.centred + self.field-end - root.height * 0.33) : 0px;
+        animate lift { duration: Theme.slide; easing: Theme.ease; }
+        y: self.centred - self.lift;
         spacing: 14px;
         Label {
             text: "Sofafin";
@@ -622,21 +630,21 @@ export component SignInPage inherits Rectangle {
             height: 34px;
             vertical-alignment: top;
         }
-        TextField {
+        server := TextField {
             placeholder: State.tr.server-address;
             text: State.server;
             field: 0;
             focused: State.zone == Zone.form && State.index == 0;
             clicked => { State.clicked(Zone.form, 0, 0); }
         }
-        TextField {
+        username := TextField {
             placeholder: State.tr.username;
             text: State.username;
             field: 1;
             focused: State.zone == Zone.form && State.index == 1;
             clicked => { State.clicked(Zone.form, 0, 1); }
         }
-        TextField {
+        password := TextField {
             placeholder: State.tr.password;
             text: State.password;
             password: true;

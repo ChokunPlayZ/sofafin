@@ -261,8 +261,7 @@ export global State {
     callback open-link(string);
     // The text field that has the keyboard, or -1.
     in-out property <int> active-field: -1;
-    // Raised by Rust to learn where the focused text field is.
-    in property <int> locate;
-    callback located(length, length, length, length);
+    // An on-screen keyboard may cover the bottom of the window.
+    in property <bool> make-room;
 }
 

@@ -14,6 +14,7 @@ pub mod jellyfin;
 pub mod markdown;
 pub mod model;
 pub mod mpv;
+pub mod osk;
 pub mod playback;
 pub mod player_ui;
 pub mod sdl;

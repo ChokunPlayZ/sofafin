@@ -6,12 +6,13 @@ use super::fixture::{self, Stage};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::images::Images;
+use crate::osk::{Keyboard, Request};
 use crate::shell::{Dialog, Key, Screen, Setting, Shell};
 use crate::testing::FakeNetwork;
 use crate::ui::{MainWindow, Page, State, Zone};
 use slint::platform::{Key as Code, WindowEvent};
 use slint::{ComponentHandle, Model};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -690,30 +691,129 @@ sofafin --fullscreen
     });
 }
 
+/// Connects a gamepad, and records what is asked of Steam's keyboard.
+fn with_steam_keyboard(ui: &Ui) -> std::sync::mpsc::Receiver<Request> {
+    let (keyboard, requests) = Keyboard::recorded();
+    let mut app = ui.app.borrow_mut();
+    app.osk = keyboard;
+    app.shell.gamepad = true;
+    requests
+}
+
 #[test]
 fn a_gamepad_reaches_the_search_field() {
     isolated(|| {
         let mut ui = Ui::new(1280, 800, Stage::home());
-        // Stands in for Steam's keyboard, which is told where the field is.
-        let located = Rc::new(Cell::new(0));
-        let count = located.clone();
-        ui.state().on_located(move |_, _, width, _| {
-            assert!(width > 0.0);
-            count.set(count.get() + 1);
-        });
-        ui.app.borrow_mut().shell.gamepad = true;
-        for opened in 1..=2 {
+        let requests = with_steam_keyboard(&ui);
+        let asked = || requests.try_iter().collect::<Vec<_>>();
+        for _ in 0..2 {
             ui.press(Key::Search);
             // Drawing creates the field.
             ui.shoot("search-gamepad");
             // Gamepad events are dropped while the window is not active.
             assert!(ui.window.get_active(), "the search field has the keyboard");
-            assert_eq!(located.get(), 2 * opened - 1, "opening search shows the keyboard");
+            assert_eq!(asked(), [Request::Open], "opening search shows the keyboard");
+            ui.run(1.5);
             ui.press(Key::Accept);
-            assert_eq!(located.get(), 2 * opened);
-            ui.press(Key::Back);
-            assert_eq!(ui.shell(Shell::screen), Screen::Home);
+            assert_eq!(asked(), [Request::Reopen], "A shows it again after it was closed");
+
+            // Steam's keyboard takes the focus, types, and gives it back.
+            ui.screen.dispatch(WindowEvent::WindowActiveChanged(false));
+            ui.run(0.3);
+            ui.type_text("river");
+            ui.screen.dispatch(WindowEvent::WindowActiveChanged(true));
+            ui.run(1.5);
+            assert_eq!(asked(), []);
+            ui.press(Key::Accept);
+            assert_eq!(asked(), [Request::Reopen]);
+            ui.type_text(&code(Code::Return));
+            ui.shoot("search-gamepad");
+            assert_eq!(ui.state().get_zone(), Zone::Grid);
+            assert_eq!(asked(), [Request::Close], "leaving the field closes the keyboard");
+
+            // Back in the field, A asks for a new one.
+            ui.press(Key::Up);
+            assert_eq!(ui.state().get_zone(), Zone::Tools);
+            ui.press(Key::Accept);
+            assert_eq!(asked(), [Request::Open]);
+            while ui.shell(Shell::screen) != Screen::Home {
+                ui.press(Key::Back);
+            }
+            assert_eq!(asked(), [Request::Close]);
             assert!(ui.window.get_active());
         }
     });
+}
+
+#[test]
+fn sign_in_fields_stay_clear_of_steams_keyboard() {
+    isolated(|| type_into_sign_in(1280, 800));
+    isolated(|| type_into_sign_in(1920, 1080));
+    isolated(|| type_into_sign_in(800, 480));
+}
+
+fn type_into_sign_in(width: u32, height: u32) {
+    let mut ui = Ui::new(width, height, Stage::new(|request| FakeNetwork::json(fixture::respond(request))));
+    let requests = with_steam_keyboard(&ui);
+    while ui.state().get_index() > 0 {
+        ui.press(Key::Up);
+    }
+    for field in 0..3 {
+        assert_eq!(ui.state().get_index(), field);
+        ui.shoot("sign-in-resting");
+        ui.run(1.5);
+        ui.press(Key::Accept);
+        let _ = requests.try_iter().last().expect("A asks for the keyboard");
+        ui.shoot(&format!("sign-in-keyboard-{width}-{field}"));
+        let bottom = focused_field_bottom(&mut ui);
+        assert!(bottom <= 0.36, "field {field} at {width}x{height} ends at {bottom}");
+        assert!(ui.window.get_active());
+        // Text goes to the field, and Enter moves on.
+        ui.type_text("ab");
+        assert!(ui.shell(|shell| shell.fields[field as usize].ends_with("ab")));
+        if field < 2 {
+            ui.type_text(&code(Code::Return));
+        }
+    }
+    ui.press(Key::Down);
+    assert_eq!(requests.try_iter().last(), Some(Request::Close));
+    assert!(!ui.state().get_make_room());
+    ui.shoot("sign-in-after-keyboard");
+}
+
+#[test]
+fn the_sign_in_form_slides_out_of_the_way() {
+    isolated(|| {
+        let mut ui = Ui::new(1280, 800, Stage::new(|request| FakeNetwork::json(fixture::respond(request))));
+        let _requests = with_steam_keyboard(&ui);
+        while ui.state().get_index() != 2 {
+            let key = if ui.state().get_index() < 2 { Key::Down } else { Key::Up };
+            ui.press(key);
+        }
+        ui.shoot("sign-in-resting");
+        let mut places = vec![focused_field_bottom(&mut ui)];
+        ui.app.borrow_mut().key(Key::Accept, false);
+        for _ in 0..30 {
+            ui.run(0.016);
+            places.push(focused_field_bottom(&mut ui));
+        }
+        let steps: Vec<f32> = places.windows(2).map(|pair| pair[0] - pair[1]).collect();
+        let distance = places[0] - places[30];
+        assert!(distance > 0.1, "{places:?}");
+        assert!(steps.iter().all(|step| *step >= 0.0), "it never moves back: {places:?}");
+        assert!(steps.iter().all(|step| *step < distance * 0.35), "it never jumps: {places:?}");
+        assert_eq!(steps[25..], [0.0; 5], "it comes to rest");
+    });
+}
+
+/// Where the white outline of the selected field ends, as a part of the window's height.
+fn focused_field_bottom(ui: &mut Ui) -> f32 {
+    let picture = ui.screen.capture();
+    let (width, height) = (picture.width() as usize, picture.height() as usize);
+    let white = |y: usize| {
+        let row = &picture.as_slice()[y * width..(y + 1) * width];
+        row.iter().filter(|pixel| pixel.r > 250 && pixel.g > 250 && pixel.b > 250).count() > width / 5
+    };
+    let last = (0..height).rev().find(|y| white(*y)).expect("an outline");
+    last as f32 / height as f32
 }

@@ -53,7 +53,8 @@ controllers are not detected at all.
 
 The integrated keyboard requires Steam and a working `steam://` URL handler.
 Launch Sofafin through its Steam entry in Gaming Mode, focus the field, and press
-A or F2. Physical keyboard input works independently. If the window
+A or F2. If the keyboard does not appear, wait two seconds and press A again: Sofafin then
+closes and reopens it. Physical keyboard input works independently. If the window
 does not appear in Gaming Mode, try the [X11 launch option](installation.md#steam-deck-and-gaming-mode).
 
 ## Video is black, crashes, or plays poorly

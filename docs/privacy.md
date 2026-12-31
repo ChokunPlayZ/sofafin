@@ -40,8 +40,9 @@ Connect only to servers you trust. HTTP connections are unencrypted; use HTTPS
 with a trusted certificate for remote access.
 
 Media and artwork URLs can contain tokens in query parameters. Treat the entire
-URL as a credential. Opening Steam's keyboard delegates a `steam://open/keyboard`
-URL to the desktop URL handler; Sofafin does not put the field's text in that URL.
+URL as a credential. Opening or closing Steam's keyboard delegates a
+`steam://open/keyboard` or `steam://close/keyboard` URL to the desktop URL handler;
+Sofafin does not put the field's text in that URL.
 
 When **Automatic updates** is enabled (or when you choose **Check for updates** in
 Settings), Sofafin sends an unauthenticated HTTPS request to GitHub's Releases API

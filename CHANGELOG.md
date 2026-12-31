@@ -4,6 +4,14 @@ Notable user-visible changes are recorded here.
 
 ## Unreleased
 
+### Fixed
+
+- Steam's keyboard is asked for more reliably in search and on the sign-in page. Requests no
+  longer overlap, leaving a field closes the keyboard, and pressing A again closes and
+  reopens it. A message now appears when the request could not be handed to Steam.
+- The sign-in form moves up while Steam's keyboard is in use, so the field you are typing in
+  stays visible.
+
 ## 0.2.2 - 2026-12-31
 
 ### Added

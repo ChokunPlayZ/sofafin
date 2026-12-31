@@ -507,12 +507,6 @@ export component TextField inherits Rectangle {
     }
     init => { root.follow(); }
     changed focused => { root.follow(); }
-    property <int> locate: State.locate;
-    changed locate => {
-        if (root.focused) {
-            State.located(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
-        }
-    }
     changed text => { if (input.text != root.text) { input.text = root.text; } }
 
     if root.focused: Rectangle {

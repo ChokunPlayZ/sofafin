@@ -9,6 +9,7 @@ use crate::mpv::api::{Kind, Lib, Mpv};
 use crate::mpv::player::Decoders;
 use crate::mpv::render::{Display, Renderer};
 use crate::mpv::{Player, api::Core};
+use crate::osk::Keyboard;
 use crate::sdl::Gamepad;
 use crate::settings::Settings;
 use crate::shell::{Effect, Key, Screen, Shell, UpdateOffer};
@@ -56,8 +57,7 @@ pub struct App {
     inhibitor: Inhibitor,
     video: Rc<Cell<Video>>,
     wheel: f32,
-    /// Steam's keyboard was asked for, and opens once the text field is on screen.
-    keyboard_wanted: bool,
+    pub osk: Keyboard,
     now: f64,
     /// State changed since the window was last updated.
     dirty: bool,
@@ -80,7 +80,7 @@ impl App {
             inhibitor: Inhibitor::new(),
             video: Rc::default(),
             wheel: 0.0,
-            keyboard_wanted: false,
+            osk: Keyboard::new(),
             now: 0.0,
             dirty: true,
             updated: 0.0,
@@ -120,7 +120,6 @@ impl App {
         on!(on_pointer_moved, |app| app.shell.pointer_moved());
         on!(on_wheel, |app, delta| app.scroll(delta));
         on!(on_open_link, |app, url| app.open_link(&url));
-        on!(on_located, |app, x, y, width, height| app.open_keyboard(x, y, width, height));
         app
     }
 
@@ -154,14 +153,6 @@ impl App {
         while self.wheel.abs() >= WHEEL_STEP {
             self.shell.key(if self.wheel > 0.0 { Key::Up } else { Key::Down }, false);
             self.wheel -= WHEEL_STEP.copysign(self.wheel);
-        }
-    }
-
-    fn open_keyboard(&mut self, x: f32, y: f32, width: f32, height: f32) {
-        let scale = self.view.scale();
-        let url = input::steam_keyboard(x * scale, y * scale, width * scale, height * scale);
-        if open::that_detached(url).is_err() {
-            self.shell.app.notify(KEYBOARD_ERROR);
         }
     }
 
@@ -252,7 +243,7 @@ impl App {
                     let _ = slint::quit_event_loop();
                 }
                 Effect::SetFullscreen(on) => self.view.window().window().set_fullscreen(on),
-                Effect::OpenKeyboard => self.keyboard_wanted = true,
+                Effect::OpenKeyboard => self.osk.show(now),
                 Effect::CheckUpdates { manual } => match &mut self.updater {
                     Some(updater) => updater.check(manual),
                     None => self.shell.update_checked(
@@ -284,14 +275,14 @@ impl App {
         }
         let player = &self.shell.app.player;
         self.inhibitor.set(player.active() && !player.paused());
-        if self.keyboard_wanted {
-            let field = self.shell.field();
-            let ready = field.is_some_and(|field| self.view.field_active(field));
-            if ready {
-                self.view.locate_field();
-            }
-            self.keyboard_wanted = field.is_some() && !ready;
+        if self.shell.field().is_none() {
+            self.osk.hide();
         }
+        if self.osk.failed() {
+            self.shell.app.notify(KEYBOARD_ERROR);
+            self.dirty = true;
+        }
+        self.view.make_room(self.osk.asked());
         self.dirty |= self.view.fit(&mut self.shell);
         self.dirty |= self.view.poll_images(now);
         self.shell.text_overflow = self.view.text_overflow();

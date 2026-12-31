@@ -83,7 +83,6 @@ pub struct View {
     /// The scale requested by the window system.
     system_scale: f32,
     size: (f32, f32),
-    locate: i32,
     tabs: List<SharedString>,
     hints: List<Hint>,
     actions: List<Action>,
@@ -123,7 +122,6 @@ impl View {
             scale: 0.0,
             system_scale: 1.0,
             size: (0.0, 0.0),
-            locate: 0,
             tabs: List::new(),
             hints: List::new(),
             actions: List::new(),
@@ -186,15 +184,9 @@ impl View {
         self.images.borrow().idle()
     }
 
-    /// Asks the focused text field for its position, answered by `State.located`.
-    pub fn locate_field(&mut self) {
-        self.locate += 1;
-        self.window.global::<State>().set_locate(self.locate);
-    }
-
-    /// Whether this text field has the keyboard. A new one takes a moment to appear.
-    pub fn field_active(&self, field: shell::Field) -> bool {
-        self.window.global::<State>().get_active_field() == field as i32
+    /// Keeps the selected text field clear of an on-screen keyboard.
+    pub fn make_room(&self, on: bool) {
+        self.window.global::<State>().set_make_room(on);
     }
 
     /// How much of the open dialog's text does not fit.
